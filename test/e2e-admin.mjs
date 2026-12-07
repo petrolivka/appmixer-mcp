@@ -93,6 +93,27 @@ const assertMasked = (value, where, key = '') => {
     }
 };
 
+/**
+ * Empty and delete a group: core gives a group a default store as soon as
+ * anyone works in it, and refuses to delete a group that owns anything.
+ */
+const deleteGroup = async (groupId, adminId) => {
+    await call('add_group_members', { group_id: groupId, user_ids: [adminId] });
+    await call('switch_context', { group_id: groupId });
+    try {
+        const { stores } = await call('list_stores');
+        for (const store of stores) await call('delete_store', { store_id: store.storeId });
+    } finally {
+        await call('switch_context', {});
+    }
+    const { groups } = await call('list_user_groups');
+    const members = groups.find(g => g.id === groupId)?.members ?? [];
+    for (const member of members) {
+        await call('remove_group_member', { group_id: groupId, user_id: typeof member === 'string' ? member : member.id });
+    }
+    await call('delete_user_group', { group_id: groupId });
+};
+
 const stamp = Date.now();
 let failure;
 try {
@@ -111,6 +132,11 @@ try {
 
     const groups = await call('list_user_groups');
     assert(Array.isArray(groups.groups), `list_user_groups: ${JSON.stringify(groups)}`);
+    // Leftovers of an earlier run that failed before its cleanup.
+    for (const old of groups.groups.filter(g => /^mcp-e2e-\d+$/.test(g.name))) {
+        console.log(`-- removing the leftover group ${old.name}`);
+        await deleteGroup(old.id, me.id);
+    }
 
     const configs = await call('list_connector_configs');
     assert(Array.isArray(configs.configs), `list_connector_configs: ${JSON.stringify(configs).slice(0, 300)}`);
@@ -192,7 +218,7 @@ try {
     const groupId = group.id ?? group._id ?? group.groupId;
     assert(groupId, `create_user_group returned no id: ${JSON.stringify(group)}`);
     let groupDeleted = false;
-    cleanup.push(() => groupDeleted || call('delete_user_group', { group_id: groupId }));
+    cleanup.push(() => groupDeleted || deleteGroup(groupId, me.id));
 
     await call('add_group_members', { group_id: groupId, user_ids: [me.id, userId] });
     const listedGroups = await call('list_user_groups');
@@ -222,14 +248,9 @@ try {
 
     await refused('delete_user_group', { group_id: groupId });
 
-    await call('switch_context', { group_id: groupId });
-    await call('delete_store', { store_id: storeId });
+    // Core also gave the group a default store; deleteGroup removes every store of the group.
+    await deleteGroup(groupId, me.id);
     storeDeleted = true;
-    await call('switch_context', {});
-
-    await call('remove_group_member', { group_id: groupId, user_id: userId });
-    await call('remove_group_member', { group_id: groupId, user_id: me.id });
-    await call('delete_user_group', { group_id: groupId });
     groupDeleted = true;
     const groupsAfter = await call('list_user_groups');
     assert(!groupsAfter.groups.some(g => (g.id ?? g._id) === groupId), 'group still listed after delete');
