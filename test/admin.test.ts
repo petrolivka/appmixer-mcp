@@ -18,6 +18,7 @@ async function connectedClient(tools = 'admin') {
 }
 
 const text = (result: unknown) => ((result as { content: { text: string }[] }).content)[0].text;
+const json = (result: unknown) => JSON.parse(text(result));
 
 describe('admin helpers', () => {
 
@@ -255,5 +256,44 @@ describe('admin toolset', () => {
         expect(result.isError).toBe(true);
         expect(text(result)).toMatch(/admin role/);
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('get_acl shows one line per rule and filters by role and resource', async () => {
+        fetchMock.mockResolvedValueOnce(jsonResponse([
+            { role: 'admin', resource: '*', action: ['*'] },
+            { role: 'user', resource: 'appmixer.slack.*', action: ['use'] },
+            { role: 'user', resource: 'appmixer.utils.*', action: ['use'] }
+        ]));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({
+            name: 'get_acl', arguments: { type: 'components', role: 'user', resource: 'slack' }
+        }));
+
+        expect(result).toMatchObject({ type: 'components', total: 3, returned: 1, roles: ['admin', 'user'] });
+        expect(result.rules).toEqual([{ role: 'user', resource: 'appmixer.slack.*', action: ['use'] }]);
+    });
+
+    it('get_acl asks to narrow a rule list too large to show', async () => {
+        fetchMock.mockResolvedValueOnce(jsonResponse(Array.from({ length: 2000 }, (_, i) =>
+            ({ role: 'user', resource: `appmixer.connector${i}.*`, action: ['use'], attributes: ['non-private'] }))));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'get_acl', arguments: { type: 'components' } }));
+
+        expect(result.rules).toBeUndefined();
+        expect(result.note).toContain('narrow');
+    });
+
+    it('delete_user_group passes force only when asked', async () => {
+        fetchMock.mockResolvedValueOnce(jsonResponse({})).mockResolvedValueOnce(jsonResponse({}));
+        const client = await connectedClient();
+
+        await client.callTool({ name: 'delete_user_group', arguments: { group_id: 'g1' } });
+        await client.callTool({ name: 'delete_user_group', arguments: { group_id: 'g1', force: true } });
+
+        expect(fetchMock.mock.calls[0][0]).toBe(`${BASE_URL}/user-groups/g1`);
+        expect(fetchMock.mock.calls[1][0]).toBe(`${BASE_URL}/user-groups/g1?force=true`);
+        expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
     });
 });

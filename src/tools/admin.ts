@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AclRule, AppmixerClient } from '../client.js';
 import { ApiError } from '../errors.js';
-import { safeHandler, textResult } from '../format.js';
+import { MAX_RESULT_CHARS, safeHandler, textResult } from '../format.js';
 
 /**
  * Backoffice tasks (toolset `admin`, off by default; every route needs the
@@ -292,15 +292,20 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
 
     server.registerTool('delete_user_group', {
         title: 'Delete User Group',
-        description: 'Delete an empty user group. Appmixer refuses while the group still owns flows, ' +
-            'accounts, stores or files; the error lists them. Admin only.',
+        description: 'Delete a user group. Without force, Appmixer refuses while the group owns ' +
+            'anything, and a group someone has switched into always owns something (a default ' +
+            'store, access tokens). With force, the group\'s flows (stopped first), accounts, ' +
+            'stores and files are deleted with it; this cannot be undone. Confirm with the user ' +
+            'first and say what will be lost. Admin only.',
         inputSchema: {
-            group_id: z.string().min(1).describe('The group\'s ID.')
+            group_id: z.string().min(1).describe('The group\'s ID.'),
+            force: z.boolean().default(false)
+                .describe('Also delete everything the group owns. Only after the user confirmed.')
         },
         annotations: { destructiveHint: true }
-    }, admin(async ({ group_id }) => {
-        const result = await client.deleteUserGroup(group_id);
-        return textResult({ groupId: group_id, deleted: true, result });
+    }, admin(async ({ group_id, force }) => {
+        const result = await client.deleteUserGroup(group_id, force);
+        return textResult({ groupId: group_id, deleted: true, force, result });
     }));
 
     // ---- Tenant settings (Backoffice → System configuration) ----------------
@@ -371,12 +376,27 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
         title: 'Get Access Rules',
         description: 'Show the tenant\'s access rules of one type: per role (a user scope such as ' +
             'admin, user, tester), the resource and the allowed or denied ("!" prefix) actions. ' +
-            'Admin only.',
-        inputSchema: { type: aclType },
+            'Component rules can be many; narrow them with role or resource. Admin only.',
+        inputSchema: {
+            type: aclType,
+            role: z.string().min(1).optional().describe('Only rules of this role.'),
+            resource: z.string().min(1).optional().describe('Only rules whose resource contains this text.')
+        },
         annotations: { readOnlyHint: true }
-    }, admin(async ({ type }) => {
-        const rules = await client.getAclRules(type);
-        return textResult({ type, rules, vocabulary: ACL_VOCABULARY[type] });
+    }, admin(async ({ type, role, resource }) => {
+        const all = await client.getAclRules(type);
+        const rules = all.filter(rule => (!role || rule.role === role)
+            && (!resource || rule.resource.includes(resource)));
+        const roles = [...new Set(all.map(rule => rule.role))];
+        // One line per rule: component rules on a real tenant exceed the result limit pretty-printed.
+        const body = { type, total: all.length, returned: rules.length, roles, vocabulary: ACL_VOCABULARY[type] };
+        const text = JSON.stringify(body, null, 2).replace(/\n}$/,
+            `,\n  "rules": [\n${rules.map(rule => `    ${JSON.stringify(rule)}`).join(',\n')}\n  ]\n}`);
+        if (text.length > MAX_RESULT_CHARS) {
+            return textResult({ ...body, rules: undefined, note: `${rules.length} rules are too many to show ` +
+                'at once: narrow them with role or resource.' });
+        }
+        return textResult(text);
     }));
 
     server.registerTool('update_acl', {
@@ -407,7 +427,7 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
                 'administrators out. Nothing was changed.');
         }
         await client.setAclRules(type, next);
-        return textResult({ type, before: current.length, after: next.length, rules: next });
+        return textResult({ type, before: current.length, after: next.length, set, removed: remove });
     }));
 }
 

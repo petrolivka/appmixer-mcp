@@ -1038,9 +1038,14 @@ export class AppmixerClient {
             { method: 'DELETE' });
     }
 
-    /** Never forced: core refuses while the group still owns flows, accounts or data. */
-    deleteUserGroup(groupId: string) {
-        return this.request<unknown>(`/user-groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' });
+    /**
+     * Without `force` core refuses while the group user owns anything: flows, accounts, stores,
+     * files, and also the access tokens and default store a context switch leaves behind.
+     * With `force` core deletes the group user and everything it owns.
+     */
+    deleteUserGroup(groupId: string, force = false) {
+        return this.request<unknown>(`/user-groups/${encodeURIComponent(groupId)}`,
+            { method: 'DELETE', query: force ? { force: 'true' } : undefined });
     }
 
     /** Tenant settings stored in the database, plus defaults of the limit and quota rules. */
