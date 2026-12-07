@@ -292,15 +292,20 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
 
     server.registerTool('delete_user_group', {
         title: 'Delete User Group',
-        description: 'Delete an empty user group. Appmixer refuses while the group still owns flows, ' +
-            'accounts, stores or files; the error lists them. Admin only.',
+        description: 'Delete a user group. Without force, Appmixer refuses while the group owns ' +
+            'anything, and a group someone has switched into always owns something (a default ' +
+            'store, access tokens). With force, the group\'s flows (stopped first), accounts, ' +
+            'stores and files are deleted with it; this cannot be undone. Confirm with the user ' +
+            'first and say what will be lost. Admin only.',
         inputSchema: {
-            group_id: z.string().min(1).describe('The group\'s ID.')
+            group_id: z.string().min(1).describe('The group\'s ID.'),
+            force: z.boolean().default(false)
+                .describe('Also delete everything the group owns. Only after the user confirmed.')
         },
         annotations: { destructiveHint: true }
-    }, admin(async ({ group_id }) => {
-        const result = await client.deleteUserGroup(group_id);
-        return textResult({ groupId: group_id, deleted: true, result });
+    }, admin(async ({ group_id, force }) => {
+        const result = await client.deleteUserGroup(group_id, force);
+        return textResult({ groupId: group_id, deleted: true, force, result });
     }));
 
     // ---- Tenant settings (Backoffice → System configuration) ----------------

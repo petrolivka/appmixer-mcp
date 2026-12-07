@@ -284,4 +284,16 @@ describe('admin toolset', () => {
         expect(result.rules).toBeUndefined();
         expect(result.note).toContain('narrow');
     });
+
+    it('delete_user_group passes force only when asked', async () => {
+        fetchMock.mockResolvedValueOnce(jsonResponse({})).mockResolvedValueOnce(jsonResponse({}));
+        const client = await connectedClient();
+
+        await client.callTool({ name: 'delete_user_group', arguments: { group_id: 'g1' } });
+        await client.callTool({ name: 'delete_user_group', arguments: { group_id: 'g1', force: true } });
+
+        expect(fetchMock.mock.calls[0][0]).toBe(`${BASE_URL}/user-groups/g1`);
+        expect(fetchMock.mock.calls[1][0]).toBe(`${BASE_URL}/user-groups/g1?force=true`);
+        expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
+    });
 });
