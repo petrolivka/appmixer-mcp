@@ -122,7 +122,10 @@ try {
 
     for (const type of ['routes', 'components']) {
         const acl = await call('get_acl', { type });
-        assert(Array.isArray(acl.rules) && acl.rules.length, `get_acl ${type}: ${JSON.stringify(acl)}`);
+        assert(acl.total > 0 && (Array.isArray(acl.rules) || acl.note), `get_acl ${type}: ${JSON.stringify(acl)}`);
+        const admins = await call('get_acl', { type, role: 'admin' });
+        assert(admins.rules?.length && admins.rules.every(rule => rule.role === 'admin'),
+            `get_acl ${type} role=admin: ${JSON.stringify(admins)}`);
     }
 
     // ---- ACL: the guard only; nothing is written ----------------------------

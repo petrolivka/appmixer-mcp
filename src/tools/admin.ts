@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AclRule, AppmixerClient } from '../client.js';
 import { ApiError } from '../errors.js';
-import { safeHandler, textResult } from '../format.js';
+import { MAX_RESULT_CHARS, safeHandler, textResult } from '../format.js';
 
 /**
  * Backoffice tasks (toolset `admin`, off by default; every route needs the
@@ -371,12 +371,27 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
         title: 'Get Access Rules',
         description: 'Show the tenant\'s access rules of one type: per role (a user scope such as ' +
             'admin, user, tester), the resource and the allowed or denied ("!" prefix) actions. ' +
-            'Admin only.',
-        inputSchema: { type: aclType },
+            'Component rules can be many; narrow them with role or resource. Admin only.',
+        inputSchema: {
+            type: aclType,
+            role: z.string().min(1).optional().describe('Only rules of this role.'),
+            resource: z.string().min(1).optional().describe('Only rules whose resource contains this text.')
+        },
         annotations: { readOnlyHint: true }
-    }, admin(async ({ type }) => {
-        const rules = await client.getAclRules(type);
-        return textResult({ type, rules, vocabulary: ACL_VOCABULARY[type] });
+    }, admin(async ({ type, role, resource }) => {
+        const all = await client.getAclRules(type);
+        const rules = all.filter(rule => (!role || rule.role === role)
+            && (!resource || rule.resource.includes(resource)));
+        const roles = [...new Set(all.map(rule => rule.role))];
+        // One line per rule: component rules on a real tenant exceed the result limit pretty-printed.
+        const body = { type, total: all.length, returned: rules.length, roles, vocabulary: ACL_VOCABULARY[type] };
+        const text = JSON.stringify(body, null, 2).replace(/\n}$/,
+            `,\n  "rules": [\n${rules.map(rule => `    ${JSON.stringify(rule)}`).join(',\n')}\n  ]\n}`);
+        if (text.length > MAX_RESULT_CHARS) {
+            return textResult({ ...body, rules: undefined, note: `${rules.length} rules are too many to show ` +
+                'at once: narrow them with role or resource.' });
+        }
+        return textResult(text);
     }));
 
     server.registerTool('update_acl', {
@@ -407,7 +422,7 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
                 'administrators out. Nothing was changed.');
         }
         await client.setAclRules(type, next);
-        return textResult({ type, before: current.length, after: next.length, rules: next });
+        return textResult({ type, before: current.length, after: next.length, set, removed: remove });
     }));
 }
 
