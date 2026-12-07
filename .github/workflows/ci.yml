@@ -31,6 +31,8 @@ jobs:
           APPMIXER_BASE_URL: ${{ secrets.APPMIXER_BASE_URL }}
           APPMIXER_USERNAME: ${{ secrets.APPMIXER_USERNAME }}
           APPMIXER_PASSWORD: ${{ secrets.APPMIXER_PASSWORD }}
+          APPMIXER_ADMIN_USERNAME: ${{ secrets.APPMIXER_ADMIN_USERNAME }}
+          APPMIXER_ADMIN_PASSWORD: ${{ secrets.APPMIXER_ADMIN_PASSWORD }}
         run: |
           if [ -z "$APPMIXER_BASE_URL" ]; then
             echo "APPMIXER_* secrets not configured; skipping live smoke test."
@@ -44,3 +46,5 @@ jobs:
           node test/e2e-copilot.mjs
           # Skips itself on a tenant without the appmixer.ai.mcptools module.
           node test/e2e-gateway.mjs
+          # Skips itself without the APPMIXER_ADMIN_* secrets (a user with the admin scope).
+          node test/e2e-admin.mjs

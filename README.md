@@ -305,6 +305,9 @@ APPMIXER_BASE_URL=... APPMIXER_USERNAME=... APPMIXER_PASSWORD=... node test/e2e-
 APPMIXER_BASE_URL=... APPMIXER_USERNAME=... APPMIXER_PASSWORD=... node test/e2e-copilot.mjs
 # Gateway lifecycle — needs the appmixer.ai.mcptools module; skips without it:
 APPMIXER_BASE_URL=... APPMIXER_USERNAME=... APPMIXER_PASSWORD=... node test/e2e-gateway.mjs
+# Admin toolset as a user with the admin scope; creates and deletes a throwaway user, group,
+# tenant setting and connector configuration; skips without the admin credentials:
+APPMIXER_BASE_URL=... APPMIXER_ADMIN_USERNAME=... APPMIXER_ADMIN_PASSWORD=... node test/e2e-admin.mjs
 
 ```
 
