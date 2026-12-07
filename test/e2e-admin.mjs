@@ -237,8 +237,14 @@ try {
 
     await call('delete_user', { user_id: userId });
     userDeleted = true;
-    const usersAfter = await call('list_users', { search: `mcp-e2e-${stamp}` });
-    assert(!usersAfter.users.some(user => user.id === userId), 'user still listed after delete_user');
+    // Core deletes a user in the background (the result carries a ticket): wait for it.
+    let gone = false;
+    for (let i = 0; i < 15 && !gone; i++) {
+        if (i) await new Promise(resolve => setTimeout(resolve, 2000));
+        const usersAfter = await call('list_users', { search: `mcp-e2e-${stamp}` });
+        gone = !usersAfter.users.some(user => user.id === userId);
+    }
+    assert(gone, 'user still listed 30 s after delete_user');
 } catch (err) {
     failure = err;
 }

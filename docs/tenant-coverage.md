@@ -1,14 +1,15 @@
 # Running the whole tenant from MCP: coverage and gaps
 
-> Written 2026-11-03, updated 2026-12-01 for appmixer-mcp 2.1.0 (release/2.1.0). Goal agreed
+> Written 2026-11-03, updated 2026-12-07 for appmixer-mcp 2.1.0 (release/2.1.0). Goal agreed
 > that day (point 3 in `status.md`, "Direction"): a user can run their whole Appmixer tenant
 > from an MCP client without opening Studio or the Backoffice. This maps the core REST API
 > (235 routes in `appmixer-core/gridd/routes` and the system plugins, extracted on
 > `593addb9`) against the tools of appmixer-mcp. Uploading connectors (point 4) is left out.
 >
-> **State on 2026-12-01:** point 3 is done except for what needs core first (publishing an
+> **State on 2026-12-07:** point 3 is done except for what needs core first (publishing an
 > integration, connector secrets, adding a user OAuth app) and two areas outside the goal's
 > core (knowledge bases, Automation Hub). Flows are built through Copilot (point 2, phase 1).
+> The admin toolset passes live in CI (`test/e2e-admin.mjs`, as a user with the admin scope).
 
 Target: appmixer-core 6.5 and newer (the minimum supported version, decided
 2026-11-04). Every route listed below as a gap already exists in 6.5.0, except
@@ -82,15 +83,15 @@ looks when it is not opened from Studio.
 | Area | Routes | What it enables |
 |---|---|---|
 | Users | `/users…`, `/user/reset-password` | ✅ list, create (password set by the user via email), edit, delete |
-| User groups | `/user-groups…` | ✅ list, create, add/remove members, delete (refused while the group owns data) |
-| ACL | `/acl…` | ✅ `get_acl`, `update_acl` (read-modify-write by role and resource; refuses to leave the admin role without a rule) |
+| User groups | `/user-groups…` | ✅ list, create, add/remove members, delete. Core refuses while the group owns anything, and a group anyone switched into always owns a default store and access tokens, so `delete_user_group` has `force` (deletes the group's resources with it; the tool asks for confirmation). Moving them to another owner first needs ownership transfer (below) |
+| ACL | `/acl…` | ✅ `get_acl` (one line per rule, filters by role and resource: component rules run to hundreds), `update_acl` (read-modify-write by role and resource; refuses to leave the admin role without a rule) |
 | **Connector configuration** | `/service-config…` | 🟡 list, read (secrets hidden), set non-secret settings, delete. Secrets cannot be set through MCP on purpose; until core offers a ticketed form like the one for accounts, they are set in the Backoffice |
 | Tenant configuration | `/config` | 🟡 `list_tenant_settings`, `set_tenant_setting`, `delete_tenant_setting`. Secret-looking settings (API keys, tokens, SSO certificates) are hidden and refused, set in the Backoffice. Core has no endpoint listing the known keys, and an unknown key is stored without effect |
 | Connectors installed | `/components` (POST, DELETE) | ❌ upload and remove modules — point 4 |
 | Categories, public files | `/categories`, `/public-files` | ❌ catalogue appearance |
 | Quotas | `/quota…` | 🟡 limit rules shown by `list_tenant_settings`; per-user limits not editable |
 | Operations | `/system…`, `/stats…`, `/listeners` | ❌ health, stop flows of a module, audits, usage reports |
-| Ownership transfer | `/resources/transfer` | ❌ move flows and accounts between users |
+| Ownership transfer | `/resources/transfer` | ❌ move flows and accounts between users; also the alternative to a forced delete of a user or group |
 | Modifiers | `PUT/DELETE /modifiers` | ❌ custom modifier functions |
 | Automation Hub settings | `/automation-hub/settings` | ❌ |
 | Copilot administration | `/system-plugins/copilot/usage…`, `/system-plugins/copilot/prompt` | ❌ token usage per user, group or scope; the system prompt override |
@@ -123,6 +124,28 @@ Waiting on core (drafts parked 2026-11-30):
 - a ticketed form for connector secrets.
 
 Charts and thumbnails stay UI-only.
+
+## Verified live
+
+The live suites run in CI against the dev instance on every push:
+
+- `smoke`, `smoke-http`: tool lists over stdio and HTTP;
+- `e2e-flows`: a flow's life (test, start, runs, logs, versions, alias);
+- `e2e-data`: stores, files, accounts and integrations read-only, context, limits;
+- `e2e-copilot`: `build_flow`, a follow-up edit, `get_build`;
+- `e2e-gateway`: the MCP Gateway lifecycle;
+- `e2e-admin`: users, groups with `switch_context`, tenant settings, connector
+  configuration, the ACL guard, secret masking, and a regular user refused.
+
+Checked by hand on 2026-12-07 in an MCP client:
+- `update_integration_instances` and `delete_integration` on a throwaway integration (draft,
+  template, one running instance);
+- `update_acl` adding and removing a rule;
+- `connect_account` with its elicitation dialog;
+- `list_oauth_apps` (client ID shown, secret not) and `delete_oauth_app` on an app added in
+  Studio (adding one needs a client secret, so a suite cannot create it).
+
+Nothing on the list of checks CI cannot run is left open.
 
 ## Open questions
 
