@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createAppmixerServer } from '../src/server.js';
 import { loadConfig } from '../src/config.js';
-import { describeAudit, summarizeComponentUsage } from '../src/tools/operations.js';
+import { describeAudit, describeTransfer, summarizeComponentUsage } from '../src/tools/operations.js';
 import { futureJwt, jsonResponse } from './helpers.js';
 
 const BASE_URL = 'https://api.tenant.appmixer.cloud';
@@ -34,6 +34,18 @@ describe('operations helpers', () => {
             { componentType: 'appmixer.slack.list.SendChannelMessage', uses: 3, flows: 2, runningFlows: 1, users: 2 },
             { componentType: 'appmixer.utils.timers.Scheduler', uses: 1, flows: 1, runningFlows: 0, users: 1 }
         ]);
+    });
+
+    it('says a failed transfer released the source and how to go on', () => {
+        const failed = describeTransfer('t1', {
+            status: 'failed',
+            err: 'Failed to transfer stores: Read preference in a transaction must be primary, not: primaryPreferred'
+        });
+        expect(failed).toMatchObject({ status: 'failed', sourceBlocked: false });
+        expect(failed.next).toContain('same target');
+        expect(failed.next).toContain('known Appmixer core 6.6 defect');
+        expect(describeTransfer('t1', { status: 'failed', err: 'other' }).next).not.toContain('6.6');
+        expect(describeTransfer('t1', { status: 'completed' })).toMatchObject({ sourceBlocked: true });
     });
 
     it('keeps an audit record short unless the diff is asked for', () => {

@@ -91,7 +91,7 @@ looks when it is not opened from Studio.
 | Categories, public files | `/categories`, `/public-files` | ❌ catalogue appearance |
 | Quotas | `/quota…` | 🟡 limit rules shown by `list_tenant_settings`; per-user limits not editable |
 | Operations | `/system…`, `/stats…` | ✅ `get_system_health` (health, drain status, collection sizes), `list_audits`, `stop_module_flows` with `get_admin_task`, `get_usage_report` (storage, flow limits), `get_component_usage`. Left out: heapdump, throttle, component jobs, token encryption, `/listeners` (core internals, not tenant administration) |
-| Ownership transfer | `/resources/transfer` | ✅ `transfer_resources`, as offboarding: core moves everything the source owns and blocks the source for good, so it is not a way to move one flow. Core has no per-resource transfer |
+| Ownership transfer | `/resources/transfer` | ✅ `transfer_resources`, as offboarding: core moves everything the source owns and blocks the source for good, so it is not a way to move one flow. Core has no per-resource transfer. On core 6.6 the transfer fails at the data stores (a transaction read with a non-primary read preference; core issue drafted 2026-12-08); core then unblocks the source |
 | Modifiers | `PUT/DELETE /modifiers` | ❌ custom modifier functions |
 | Automation Hub settings | `/automation-hub/settings` | ❌ |
 | Copilot administration | `/system-plugins/copilot/usage…`, `/system-plugins/copilot/prompt` | 🟡 `get_copilot_usage` (by user, group or scope, daily, one user's requests). The system prompt is left out on purpose (2026-12-07): core keeps that route internal, and it is in no release yet |

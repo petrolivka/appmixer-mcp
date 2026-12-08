@@ -43,6 +43,31 @@ export function describeSystemTask(ticket: string, task: IntegrationTask, next: 
     };
 }
 
+/** Core 6.6 reads inside a transaction with the deployment's read preference, which Mongo refuses. */
+const READ_PREFERENCE_BUG = /Read preference in a transaction must be primary/;
+
+/** A transfer's outcome, with what it means for the source and how to go on. */
+export function describeTransfer(ticket: string, task: IntegrationTask) {
+    const base = describeSystemTask(ticket, task, 'Still moving; check again with get_admin_task.');
+    if (task.status === 'completed') {
+        return { ...base, sourceBlocked: true };
+    }
+    if (task.status === 'in_progress') {
+        return { ...base, sourceBlocked: true };
+    }
+    return {
+        ...base,
+        sourceBlocked: false,
+        next: 'The transfer did not complete. Core unblocked the source; what moved stays moved. ' +
+            'Running transfer_resources again with the same target moves the rest.' +
+            (READ_PREFERENCE_BUG.test(String(task.err ?? ''))
+                ? ' This failure is a known Appmixer core 6.6 defect (data stores are moved in a ' +
+                  'transaction that reads with a non-primary read preference): it will fail again ' +
+                  'until core is fixed, so report it rather than retrying.'
+                : '')
+    };
+}
+
 /** An audit record without the full before/after documents, which can be very large. */
 export function describeAudit(audit: Record<string, unknown>, includeDiff: boolean) {
     const user = (audit.user ?? {}) as Record<string, unknown>;
@@ -112,7 +137,9 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
             'the new owner. The source is then BLOCKED for good: a user can no longer sign in and ' +
             'cannot be transferred again. Use it when someone leaves, before delete_user or ' +
             'delete_user_group, to keep their work. Give exactly one source and one target. ' +
-            'Confirm with the user first, naming both sides. Admin only.',
+            'If it fails, core unblocks the source, what moved stays moved, and running it again ' +
+            'with the SAME target moves the rest. Confirm with the user first, naming both sides. ' +
+            'Admin only.',
         inputSchema: {
             from_user_id: objectId.optional().describe('The user to offboard (see list_users).'),
             from_group_id: objectId.optional().describe('Or the group to empty (see list_user_groups).'),
@@ -135,10 +162,7 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
             targetGroupId: to_group_id
         });
         const task = await waitFor(() => client.getSystemTask(ticket), wait_seconds * 1000);
-        return textResult({
-            ...describeSystemTask(ticket, task, 'Still moving; check again with get_admin_task.'),
-            sourceBlocked: true
-        });
+        return textResult(describeTransfer(ticket, task));
     }));
 
     server.registerTool('get_admin_task', {
