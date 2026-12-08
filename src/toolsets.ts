@@ -103,6 +103,7 @@ export const TOOL_TOOLSET: Record<string, Toolset | 'core'> = {
     delete_unprocessed_message: 'insights',
 
     list_integrations: 'integrations',
+    get_hub_analytics: 'integrations',
     update_integration_instances: 'integrations',
     delete_integration: 'integrations',
     get_integration_task: 'integrations',
@@ -134,6 +135,9 @@ export const TOOL_TOOLSET: Record<string, Toolset | 'core'> = {
     get_component_usage: 'admin',
     get_copilot_usage: 'admin',
     get_tenant_telemetry: 'admin',
+    get_hub_settings: 'admin',
+    set_hub_settings: 'admin',
+    list_quota_managers: 'admin',
 
     list_knowledge_bases: 'knowledge',
     create_knowledge_base: 'knowledge',

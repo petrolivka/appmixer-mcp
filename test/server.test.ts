@@ -47,7 +47,7 @@ describe('appmixer MCP server', () => {
             'delete_integration', 'delete_oauth_app', 'delete_store', 'delete_store_record',
             'delete_unprocessed_message', 'delete_url_alias', 'export_store',
             'get_account_connection', 'get_account_flows', 'get_build', 'get_context', 'get_flow',
-            'get_flow_accounts', 'get_flow_logs', 'get_flow_status', 'get_flow_version',
+            'get_flow_accounts', 'get_flow_logs', 'get_flow_status', 'get_flow_version', 'get_hub_analytics',
             'get_integration_task', 'get_limits', 'get_log', 'get_store_records', 'get_tenant_info',
             'get_trigger_url', 'get_unprocessed_message', 'get_usage', 'label_flow_version',
             'list_accounts', 'list_apps', 'list_files', 'list_flow_runs', 'list_flow_versions',
@@ -278,7 +278,7 @@ describe('appmixer MCP server', () => {
 
         await expect(app.gatewayManager!.refresh()).resolves.toBe(false);
         const { tools } = await client.listTools();
-        expect(tools.length).toBe(65); // API + authoring tools only, no crash.
+        expect(tools.length).toBe(66); // API + authoring tools only, no crash.
     });
 
     it('re-registers a gateway tool whose schema changed under the same name', async () => {

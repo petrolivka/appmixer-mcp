@@ -116,10 +116,10 @@ watches flows can run with `TOOLS=flows,insights`. Sizes as measured from
 | `accounts` | 11 | 2,000 |
 | `data` | 12 | 1,800 |
 | `insights` | 9 | 1,700 |
-| `integrations` | 4 | 900 |
+| `integrations` | 5 | 1,000 |
 | `mcpgateway` | dynamic | — |
 | `knowledge` | 6 | 1,150 |
-| `admin` | 27 | 5,700 |
+| `admin` | 30 | 6,400 |
 
 `admin` is never part of the default or of `api`: it needs a token with the
 admin scope and acts on the whole tenant, so enable it explicitly
@@ -245,6 +245,7 @@ activate. Publishing a draft is still done in Studio.
 | `update_integration_instances` | destructive | Roll the template's current version out to its instances (other users' flows; needs an admin token). |
 | `delete_integration` | destructive | Delete the draft, the template and every instance. |
 | `get_integration_task` | read | Progress of a running update or delete. |
+| `get_hub_analytics` | read | Automation Hub, last 30 days: running instances, active users, messages, success rate, top templates (an admin sees all). |
 
 The intended authoring loop: `build_flow` → relay Copilot's questions and pass
 the answers back in the same thread → connect accounts it asks for
@@ -287,6 +288,8 @@ gets a password nobody sees plus an email to set their own.
 | `get_usage_report` | read | Users over their storage quota or flow limits (computed in the background). |
 | `get_component_usage` | read | Which components the tenant's flows use: uses, flows, running flows, users. |
 | `get_copilot_usage` | read | Copilot requests and tokens by user, group or scope, daily totals, one user's requests. |
+| `get_hub_settings` / `set_hub_settings` | read / destructive | Automation Hub settings: who may sign in through a share link (allow or disallow emails), other keys merged, nothing else overwritten. |
+| `list_quota_managers` | read | Connector rate-limit managers, which ones an admin customized, one with its rules (source); editing stays in the Backoffice. |
 | `get_tenant_telemetry` | read | Tenant-wide traffic: a summary, messages by month, day, user or flow, and app usage (component types counted, listed for one `app`; core 6.6). |
 
 ### Knowledge (`TOOLS=knowledge`)
