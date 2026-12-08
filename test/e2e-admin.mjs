@@ -299,6 +299,9 @@ try {
     assert(Array.isArray(byMonth.stats), `telemetry messages by month: ${JSON.stringify(byMonth).slice(0, 300)}`);
     const apps = await call('get_tenant_telemetry', { view: 'apps' });
     assert(Array.isArray(apps.stats), `telemetry apps: ${JSON.stringify(apps).slice(0, 300)}`);
+    const utils = await call('get_tenant_telemetry', { view: 'apps', app: 'appmixer.utils' });
+    assert(utils.stats.every(month => month.apps.every(entry => entry.app === 'appmixer.utils')),
+        `telemetry apps for one app: ${JSON.stringify(utils).slice(0, 300)}`);
     const stopped = await call('stop_module_flows', { module: `appmixer.mcpe2e${stamp}`, wait_seconds: 30 });
     assert(stopped.status === 'completed', `stop_module_flows on an unused module: ${JSON.stringify(stopped)}`);
 } catch (err) {

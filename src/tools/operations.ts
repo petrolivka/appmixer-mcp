@@ -97,6 +97,28 @@ type UsageRow = {
 };
 
 /** A storage report row without the per-collection breakdown, which is large. */
+/**
+ * Telemetry apps per month, slimmed: core lists every component type of every app, which runs
+ * past the result cap on a real tenant. Lists become counts; with `app`, that app keeps its list.
+ */
+export function summarizeTelemetryApps(result: Record<string, unknown>, app?: string) {
+    const stats = Array.isArray(result.stats) ? result.stats as Record<string, unknown>[] : [];
+    return {
+        ...result,
+        stats: stats.map(month => {
+            const apps = Array.isArray(month.apps) ? month.apps as Record<string, unknown>[] : [];
+            return {
+                ...month,
+                appCount: apps.length,
+                apps: apps
+                    .filter(entry => !app || entry.app === app)
+                    .map(entry => app ? entry : Object.fromEntries(Object.entries(entry).map(([key, value]) =>
+                        Array.isArray(value) ? [`${key}Count`, value.length] : [key, value])))
+            };
+        })
+    };
+}
+
 export function describeStorageRow(row: Record<string, unknown>) {
     return {
         userId: row.userId,
@@ -282,10 +304,11 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
                 .describe('For messages. day, user and flow cover at most 92 days.'),
             user_id: objectId.optional().describe('For messages: only this user.'),
             flow_id: z.string().optional().describe('For messages: only this flow.'),
-            limit: z.number().int().min(1).max(100).default(20).describe('For messages by user or flow: top N.')
+            limit: z.number().int().min(1).max(100).default(20).describe('For messages by user or flow: top N.'),
+            app: z.string().optional().describe('For apps: only this app (e.g. "appmixer.slack"), with its component types listed.')
         },
         annotations: { readOnlyHint: true }
-    }, admin(async ({ view, from, to, group_by, user_id, flow_id, limit }) => {
+    }, admin(async ({ view, from, to, group_by, user_id, flow_id, limit, app }) => {
         const today = new Date();
         const day = (date: Date) => date.toISOString().slice(0, 10);
         const daysAgo = (days: number) => day(new Date(today.getTime() - days * 86_400_000));
@@ -294,7 +317,7 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
                 return textResult(await client.getTelemetrySummary());
             }
             if (view === 'apps') {
-                return textResult(await client.getTelemetryApps({ from, to }));
+                return textResult(summarizeTelemetryApps(await client.getTelemetryApps({ from, to }), app));
             }
             // Core 6.5 answers 500 without a range, so one is always sent.
             const result = await client.getTelemetryMessages({

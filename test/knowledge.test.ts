@@ -169,6 +169,24 @@ describe('get_tenant_telemetry', () => {
         expect(result.note).toContain('month only');
     });
 
+    it('counts the component types of each app unless one app is asked for', async () => {
+        const body = { stats: [{ date: '2026-12', apps: [
+            { app: 'appmixer.utils', components: ['a', 'b', 'c'] },
+            { app: 'appmixer.slack', components: ['s'] }
+        ] }] };
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse(body))
+            .mockResolvedValueOnce(jsonResponse(body));
+        const client = await connectedClient();
+
+        const all = json(await client.callTool({ name: 'get_tenant_telemetry', arguments: { view: 'apps' } }));
+        const one = json(await client.callTool({ name: 'get_tenant_telemetry', arguments: { view: 'apps', app: 'appmixer.slack' } }));
+
+        expect(all.stats[0]).toMatchObject({ appCount: 2, apps: [{ app: 'appmixer.utils', componentsCount: 3 }, { app: 'appmixer.slack', componentsCount: 1 }] });
+        expect(all.stats[0].apps[0].components).toBeUndefined();
+        expect(one.stats[0].apps).toEqual([{ app: 'appmixer.slack', components: ['s'] }]);
+    });
+
     it('explains a view an older core does not have', async () => {
         fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Not Found' }, 404));
         const client = await connectedClient();

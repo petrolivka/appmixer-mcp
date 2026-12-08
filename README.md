@@ -287,7 +287,7 @@ gets a password nobody sees plus an email to set their own.
 | `get_usage_report` | read | Users over their storage quota or flow limits (computed in the background). |
 | `get_component_usage` | read | Which components the tenant's flows use: uses, flows, running flows, users. |
 | `get_copilot_usage` | read | Copilot requests and tokens by user, group or scope, daily totals, one user's requests. |
-| `get_tenant_telemetry` | read | Tenant-wide traffic: a summary, messages by month, day, user or flow, and app usage (core 6.6). |
+| `get_tenant_telemetry` | read | Tenant-wide traffic: a summary, messages by month, day, user or flow, and app usage (component types counted, listed for one `app`; core 6.6). |
 
 ### Knowledge (`TOOLS=knowledge`)
 
