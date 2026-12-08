@@ -13,7 +13,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
  * - integrations: templates offered to users, their instances, rolling out updates
  * - mcpgateway: tools published by MCP Gateway components (dynamic)
  * - admin: Backoffice tasks (connector configuration, users, groups, tenant
- *   settings, access rules); never
+ *   settings, access rules, offboarding, health, audits, usage reports); never
  *   in the default, because every tool there acts on the whole tenant
  */
 export const TOOLSETS = ['flows', 'authoring', 'accounts', 'data', 'insights', 'integrations', 'mcpgateway', 'admin'] as const;
@@ -122,7 +122,15 @@ export const TOOL_TOOLSET: Record<string, Toolset | 'core'> = {
     set_tenant_setting: 'admin',
     delete_tenant_setting: 'admin',
     get_acl: 'admin',
-    update_acl: 'admin'
+    update_acl: 'admin',
+    transfer_resources: 'admin',
+    get_admin_task: 'admin',
+    get_system_health: 'admin',
+    list_audits: 'admin',
+    stop_module_flows: 'admin',
+    get_usage_report: 'admin',
+    get_component_usage: 'admin',
+    get_copilot_usage: 'admin'
 };
 
 /** Expand `TOOLS` names and aliases into toolsets; unknown names are an error, not a silent no-op. */

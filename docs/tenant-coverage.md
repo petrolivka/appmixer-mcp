@@ -90,11 +90,11 @@ looks when it is not opened from Studio.
 | Connectors installed | `/components` (POST, DELETE) | ❌ upload and remove modules — point 4 |
 | Categories, public files | `/categories`, `/public-files` | ❌ catalogue appearance |
 | Quotas | `/quota…` | 🟡 limit rules shown by `list_tenant_settings`; per-user limits not editable |
-| Operations | `/system…`, `/stats…`, `/listeners` | ❌ health, stop flows of a module, audits, usage reports |
-| Ownership transfer | `/resources/transfer` | ❌ move flows and accounts between users; also the alternative to a forced delete of a user or group |
+| Operations | `/system…`, `/stats…` | ✅ `get_system_health` (health, drain status, collection sizes), `list_audits`, `stop_module_flows` with `get_admin_task`, `get_usage_report` (storage, flow limits), `get_component_usage`. Left out: heapdump, throttle, component jobs, token encryption, `/listeners` (core internals, not tenant administration) |
+| Ownership transfer | `/resources/transfer` | ✅ `transfer_resources`, as offboarding: core moves everything the source owns and blocks the source for good, so it is not a way to move one flow. Core has no per-resource transfer. On core 6.6 the transfer fails at the data stores (a transaction read with a non-primary read preference; core issue drafted 2026-12-08); core then unblocks the source |
 | Modifiers | `PUT/DELETE /modifiers` | ❌ custom modifier functions |
 | Automation Hub settings | `/automation-hub/settings` | ❌ |
-| Copilot administration | `/system-plugins/copilot/usage…`, `/system-plugins/copilot/prompt` | ❌ token usage per user, group or scope; the system prompt override |
+| Copilot administration | `/system-plugins/copilot/usage…`, `/system-plugins/copilot/prompt` | 🟡 `get_copilot_usage` (by user, group or scope, daily, one user's requests). The system prompt is left out on purpose (2026-12-07): core keeps that route internal, and it is in no release yet |
 
 Admin tools need a stricter design than user tools: every write marked `destructiveHint`,
 confirmation through elicitation for deletes and for anything touching other users, and an
@@ -109,11 +109,9 @@ Done in 2.1.0, in the order proposed on 2026-11-03:
 3. ✅ Runs, log detail, files.
 4. ✅ `TOOLS=admin`, first slice: connector configuration, users and groups.
 5. ✅ Integrations, URL aliases, group context, user OAuth apps, limits.
-6. 🟡 The rest: ACL and tenant settings are done. Still open, as demand shows:
-   - operations;
-   - ownership transfer;
+6. 🟡 The rest: ACL, tenant settings, operations, ownership transfer (offboarding) and
+   Copilot usage are done. Still open, as demand shows:
    - quota editing;
-   - Copilot administration;
    - knowledge bases;
    - Automation Hub;
    - telemetry charts.
@@ -149,8 +147,8 @@ Nothing on the list of checks CI cannot run is left open.
 
 ## Open questions
 
-- **Size.** The default (`api,mcpgateway`) is now 65 tools, about 11k tokens; `admin` adds 18
-  (about 3.1k). Per-toolset sizes are in the README. If it grows further, consider grouping
+- **Size.** The default (`api,mcpgateway`) is now 65 tools, about 11k tokens; `admin` adds 26
+  (about 5.4k). Per-toolset sizes are in the README. If it grows further, consider grouping
   CRUD into fewer tools with an `action` argument.
 - **Overlap with point 2.** Authoring moved onto Copilot (2026-12-01): the authoring tools
   changed, none of the gaps above did, since they are plain resource management.

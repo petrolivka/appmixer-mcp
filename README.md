@@ -118,7 +118,7 @@ watches flows can run with `TOOLS=flows,insights`. Sizes as measured from
 | `insights` | 9 | 1,700 |
 | `integrations` | 4 | 900 |
 | `mcpgateway` | dynamic | — |
-| `admin` | 18 | 3,100 |
+| `admin` | 26 | 5,400 |
 
 `admin` is never part of the default or of `api`: it needs a token with the
 admin scope and acts on the whole tenant, so enable it explicitly
@@ -269,14 +269,22 @@ gets a password nobody sees plus an email to set their own.
 | `list_users` | read | Users with their scopes. |
 | `create_user` | write | Create a user; Appmixer emails them a link to set their password. |
 | `update_user` | destructive | Change email, username or scopes (granting admin included). |
-| `delete_user` | destructive | Delete a user with all their flows, accounts, stores and files. |
+| `delete_user` | destructive | Delete a user with all their flows, accounts, stores and files (`transfer_resources` first keeps them). |
 | `list_user_groups` / `create_user_group` | read / write | User groups and their members. |
 | `add_group_members` / `remove_group_member` | write / destructive | Group membership. |
-| `delete_user_group` | destructive | Delete a group; refused while it still owns data. |
+| `delete_user_group` | destructive | Delete a group; refused while it still owns data unless `force` deletes that data too. |
 | `list_tenant_settings` | read | System settings changed from their defaults, and the limit rules; secret values hidden. |
 | `set_tenant_setting` / `delete_tenant_setting` | destructive | Set a system setting (secrets refused) or reset it to its default. |
 | `get_acl` | read | Access rules per role: what each role may do with flows, which components it may use. |
 | `update_acl` | destructive | Add, replace or remove rules; never leaves the admin role without a rule. |
+| `transfer_resources` | destructive | Offboarding: move everything a user or group owns to another user or group; the source is blocked for good. |
+| `get_admin_task` | read | Progress of a transfer or of stopping a module's flows. |
+| `get_system_health` | read | Input queue, circuit breaker, drain mode, slow queue, storage capacity; optionally collection sizes. |
+| `list_audits` | read | The audit log: who changed what and when, filtered by user, flow, event, status, source or dates. |
+| `stop_module_flows` | destructive | Stop every flow, of every user, that uses a connector module. |
+| `get_usage_report` | read | Users over their storage quota or flow limits (computed in the background). |
+| `get_component_usage` | read | Which components the tenant's flows use: uses, flows, running flows, users. |
+| `get_copilot_usage` | read | Copilot requests and tokens by user, group or scope, daily totals, one user's requests. |
 
 ### MCP Gateway tools (`TOOLS=mcpgateway`)
 

@@ -231,8 +231,9 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
     server.registerTool('delete_user', {
         title: 'Delete User',
         description: 'Delete a user together with everything they own: flows (stopped first), ' +
-            'connected accounts, data stores and files. This cannot be undone. Confirm with the ' +
-            'user first and say what will be lost. Admin only.',
+            'connected accounts, data stores and files. This cannot be undone. To keep their work, ' +
+            'run transfer_resources to a successor first. Confirm with the user first and say what ' +
+            'will be lost. Admin only.',
         inputSchema: {
             user_id: z.string().min(1).describe('The user\'s ID (see list_users).')
         },
@@ -295,7 +296,8 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
         description: 'Delete a user group. Without force, Appmixer refuses while the group owns ' +
             'anything, and a group someone has switched into always owns something (a default ' +
             'store, access tokens). With force, the group\'s flows (stopped first), accounts, ' +
-            'stores and files are deleted with it; this cannot be undone. Confirm with the user ' +
+            'stores and files are deleted with it; this cannot be undone (transfer_resources can ' +
+            'move them to another owner first). Confirm with the user ' +
             'first and say what will be lost. Admin only.',
         inputSchema: {
             group_id: z.string().min(1).describe('The group\'s ID.'),
