@@ -1,5 +1,93 @@
 # Changelog
 
+## 2.1.0
+
+Full tenant control without Studio or the Backoffice: building flows goes
+through the tenant's Appmixer Copilot, and new toolsets cover accounts, data,
+insights, integrations, knowledge bases and tenant administration. Supports
+appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
+
+### Breaking changes
+
+- Flows are built only through Appmixer Copilot (`build_flow`, `get_build`,
+  `stop_build`), the way Studio builds them; Copilot must be enabled on the
+  tenant for the user. The server's own descriptor authoring is gone:
+  `create_flow`, `update_flow`, `get_components`, `get_component_options`,
+  `get_flow_variables`, `list_modifiers` and the flow authoring guide
+  (`get_flow_authoring_guide` and its resource).
+- An unknown name in `TOOLS` stops the server with an error instead of
+  registering nothing.
+
+### Added
+
+- **Toolsets.** `TOOLS` takes `flows`, `authoring`, `accounts`, `data`,
+  `insights`, `integrations`, `mcpgateway`, `knowledge` and `admin`; `api` is
+  the first six, `all` everything. The default stays `api,mcpgateway`;
+  `knowledge` and `admin` are opt-in. `get_tenant_info` (core version,
+  whether it is supported, whether Copilot is enabled), `get_context` and
+  `switch_context` are always registered.
+- **Accounts.** `connect_account` starts a connection and returns the link
+  the user opens (the service's sign-in page, or core's own form for API keys,
+  so credentials never pass through the chat), optionally with the user's own
+  OAuth app; `get_account_connection`, `test_account`, `rename_account`,
+  `delete_account`, `get_account_flows`, `list_oauth_apps`,
+  `delete_oauth_app`.
+- **Group context.** `switch_context` moves the session into a user group's
+  shared space and back; the session keeps the group across re-logins.
+- **Data.** Stores: `rename_store`, `delete_store`, record search,
+  `export_store` (CSV or JSON, optionally into file storage). Files:
+  `list_files`, `read_file`, `upload_file`, `delete_file`.
+- **Flows.** Versions: `get_flow_version` (with the changes since),
+  `label_flow_version`, `delete_flow_version`, `clone_flow` from a version.
+  URL aliases for stable webhook URLs: `list_url_aliases`, `set_url_alias`,
+  `delete_url_alias`.
+- **Insights.** `list_flow_runs`, `get_log` (a whole log record), `get_usage`
+  (last 30 days by default), `get_limits`.
+- **Integrations.** `list_integrations` (drafts, templates, instances of a
+  template), `update_integration_instances`, `delete_integration`,
+  `get_integration_task`, and `get_hub_analytics` (Automation Hub, last 30
+  days).
+- **Knowledge bases** (`TOOLS=knowledge`, core 6.6): `list_knowledge_bases`,
+  `create_knowledge_base`, `update_knowledge_base`, `delete_knowledge_base`,
+  `ingest_knowledge` (text, base64 or a stored file; the same source replaces
+  the document), `search_knowledge`.
+- **Admin** (`TOOLS=admin`, needs the admin scope):
+  - connector configuration (`list_connector_configs`, `get_connector_config`,
+    `set_connector_config`, `delete_connector_config`);
+  - users (`list_users`, `create_user` (the user sets their own password),
+    `update_user`, `delete_user`) and groups (`list_user_groups`,
+    `create_user_group`, `add_group_members`, `remove_group_member`,
+    `delete_user_group` with `force`);
+  - tenant settings (`list_tenant_settings`, `set_tenant_setting`,
+    `delete_tenant_setting`) and access rules (`get_acl`, `update_acl`, which
+    never leaves the admin role without a rule);
+  - offboarding: `transfer_resources` moves everything a user or group owns
+    to a successor; `get_admin_task` follows it;
+  - operations: `get_system_health`, `list_audits`, `stop_module_flows`,
+    `get_usage_report` (storage and flow-limit violations),
+    `get_component_usage`, `get_copilot_usage`, `get_tenant_telemetry`;
+  - Automation Hub settings (`get_hub_settings`, `set_hub_settings`) and
+    `list_quota_managers` (read-only).
+- Secrets never go through the chat: secret-looking values (connector
+  secrets, API keys in settings, passwords) are hidden when read and refused
+  when written.
+
+### Fixed
+
+- Large results stay whole: `list_apps` pages and searches, `get_acl` prints
+  one line per rule with filters, telemetry and quota lists are summarized.
+- Copilot is called under `/system-plugins`, where core serves it, and its
+  reply keeps its paragraphs.
+- A failed `transfer_resources` explains what happened and whether the source
+  is still usable (core 6.6 fails at data stores, appmixer-core#5371).
+
+### Testing
+
+- 166 unit tests.
+- Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
+  `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and
+  `e2e-admin` (as an admin user; also checks that a regular user is refused).
+
 ## 2.0.0
 
 Complete rewrite in TypeScript on the current `@modelcontextprotocol/sdk`.
