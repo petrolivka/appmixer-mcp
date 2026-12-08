@@ -12,11 +12,13 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
  * - insights: runs, logs, failed messages, usage
  * - integrations: templates offered to users, their instances, rolling out updates
  * - mcpgateway: tools published by MCP Gateway components (dynamic)
+ * - knowledge: the user's knowledge bases for retrieval (core 6.6+ with the
+ *   knowledgebase plugin); not in the default, enable it with TOOLS
  * - admin: Backoffice tasks (connector configuration, users, groups, tenant
  *   settings, access rules, offboarding, health, audits, usage reports); never
  *   in the default, because every tool there acts on the whole tenant
  */
-export const TOOLSETS = ['flows', 'authoring', 'accounts', 'data', 'insights', 'integrations', 'mcpgateway', 'admin'] as const;
+export const TOOLSETS = ['flows', 'authoring', 'accounts', 'data', 'insights', 'integrations', 'mcpgateway', 'knowledge', 'admin'] as const;
 export type Toolset = typeof TOOLSETS[number];
 
 /** Names that stand for several toolsets. `api` keeps its meaning from before the split. */
@@ -130,7 +132,15 @@ export const TOOL_TOOLSET: Record<string, Toolset | 'core'> = {
     stop_module_flows: 'admin',
     get_usage_report: 'admin',
     get_component_usage: 'admin',
-    get_copilot_usage: 'admin'
+    get_copilot_usage: 'admin',
+    get_tenant_telemetry: 'admin',
+
+    list_knowledge_bases: 'knowledge',
+    create_knowledge_base: 'knowledge',
+    update_knowledge_base: 'knowledge',
+    delete_knowledge_base: 'knowledge',
+    ingest_knowledge: 'knowledge',
+    search_knowledge: 'knowledge'
 };
 
 /** Expand `TOOLS` names and aliases into toolsets; unknown names are an error, not a silent no-op. */

@@ -46,5 +46,7 @@ jobs:
           node test/e2e-copilot.mjs
           # Skips itself on a tenant without the appmixer.ai.mcptools module.
           node test/e2e-gateway.mjs
+          # Skips itself on a tenant without the knowledgebase plugin (core < 6.6).
+          node test/e2e-knowledge.mjs
           # Skips itself without the APPMIXER_ADMIN_* secrets (a user with the admin scope).
           node test/e2e-admin.mjs

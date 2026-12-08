@@ -47,10 +47,10 @@ Legend: ✅ covered · 🟡 partly · ❌ missing.
 | Files | `/files…` | ✅ list, read, upload, delete | upload is one chunk up to 5 MB; bulk delete |
 | Webhook URLs, URL aliases | `/triggers/{id}/url`, `/url-aliases…` | ✅ trigger URL; `list_url_aliases`, `set_url_alias` (create or repoint), `delete_url_alias` | — |
 | Integrations (templates and instances) | `/integrations…`, `/flows` filtered by type | 🟡 `list_integrations` (drafts, templates, instances of a template), `update_integration_instances`, `delete_integration`, `get_integration_task` | publishing a draft (draft → template with wizard and shared accounts) is Studio client code with no API of its own; core endpoint needed. `update-integration-instances` reads its options from `req.pre.query`, which is never set, so `inProgressData`/`validate` sent by Studio are ignored |
-| Insights charts and telemetry | `/charts…`, `/telemetry…` | 🟡 `get_usage` | charts are UI-only and can wait |
+| Insights charts and telemetry | `/charts…`, `/telemetry…` | ✅ `get_usage`; tenant-wide `get_tenant_telemetry` (summary, messages by month, day, user or flow, apps; admin, core 6.6) | charts left out on purpose: saved chart definitions are Studio UI state |
 | Modifiers | `/modifiers`, `/modifiers/transform` | ➖ Copilot writes modifiers (`build_flow`) | — |
 | Custom OAuth app per user | `/user-service-config…` | 🟡 `list_oauth_apps`, `delete_oauth_app`, `connect_account` with `oauth_app` | adding one needs the client secret, so it stays in Studio (secrets never go through the chat) |
-| Knowledge bases | `/knowledgebases…` | ❌ | CRUD, ingest, retrieve |
+| Knowledge bases | `/system-plugins/knowledgebases…` | ✅ toolset `knowledge` (not in the default): list, create, update, delete, `ingest_knowledge` (text, base64 or a stored file; the same source replaces the document), `search_knowledge`. Core 6.6 with the plugin enabled | — |
 | Automation Hub | `/automation-hub…` | ❌ | settings and analytics |
 | Group context | `/auth/available-contexts`, `/auth/switch-context` | ✅ `get_context`, `switch_context` (always registered; the session keeps the group across re-logins) | — |
 | Quotas seen by the user | `/quota/storage`, `/quota/flows` | ✅ `get_limits` | — |
@@ -91,7 +91,7 @@ looks when it is not opened from Studio.
 | Categories, public files | `/categories`, `/public-files` | ❌ catalogue appearance |
 | Quotas | `/quota…` | 🟡 limit rules shown by `list_tenant_settings`; per-user limits not editable |
 | Operations | `/system…`, `/stats…` | ✅ `get_system_health` (health, drain status, collection sizes), `list_audits`, `stop_module_flows` with `get_admin_task`, `get_usage_report` (storage, flow limits), `get_component_usage`. Left out: heapdump, throttle, component jobs, token encryption, `/listeners` (core internals, not tenant administration) |
-| Ownership transfer | `/resources/transfer` | ✅ `transfer_resources`, as offboarding: core moves everything the source owns and blocks the source for good, so it is not a way to move one flow. Core has no per-resource transfer. On core 6.6 the transfer fails at the data stores (a transaction read with a non-primary read preference; core issue drafted 2026-12-08); core then unblocks the source |
+| Ownership transfer | `/resources/transfer` | ✅ `transfer_resources`, as offboarding: core moves everything the source owns and blocks the source for good, so it is not a way to move one flow. Core has no per-resource transfer. On core 6.6 the transfer fails at the data stores (a transaction read with a non-primary read preference; Appmixer-ai/appmixer-core#5371); core then unblocks the source |
 | Modifiers | `PUT/DELETE /modifiers` | ❌ custom modifier functions |
 | Automation Hub settings | `/automation-hub/settings` | ❌ |
 | Copilot administration | `/system-plugins/copilot/usage…`, `/system-plugins/copilot/prompt` | 🟡 `get_copilot_usage` (by user, group or scope, daily, one user's requests). The system prompt is left out on purpose (2026-12-07): core keeps that route internal, and it is in no release yet |
@@ -110,11 +110,10 @@ Done in 2.1.0, in the order proposed on 2026-11-03:
 4. ✅ `TOOLS=admin`, first slice: connector configuration, users and groups.
 5. ✅ Integrations, URL aliases, group context, user OAuth apps, limits.
 6. 🟡 The rest: ACL, tenant settings, operations, ownership transfer (offboarding) and
-   Copilot usage are done. Still open, as demand shows:
-   - quota editing;
-   - knowledge bases;
-   - Automation Hub;
-   - telemetry charts.
+   Copilot usage are done.
+7. ✅ Tenant telemetry and knowledge bases (2026-12-08).
+8. Next, agreed 2026-12-08: Automation Hub analytics and settings; quotas read-only.
+   Left out: quota editing, telemetry charts.
 
 Waiting on core (drafts parked 2026-11-30):
 - an API to publish an integration;
@@ -133,7 +132,10 @@ The live suites run in CI against the dev instance on every push:
 - `e2e-copilot`: `build_flow`, a follow-up edit, `get_build`;
 - `e2e-gateway`: the MCP Gateway lifecycle;
 - `e2e-admin`: users, groups with `switch_context`, tenant settings, connector
-  configuration, the ACL guard, secret masking, and a regular user refused.
+  configuration, the ACL guard, secret masking, operations reads, tenant telemetry, and a
+  regular user refused;
+- `e2e-knowledge`: a knowledge base's life (ingest text and a stored file, replace a source,
+  search, rename, delete).
 
 Checked by hand on 2026-12-07 in an MCP client:
 - `update_integration_instances` and `delete_integration` on a throwaway integration (draft,
@@ -147,8 +149,8 @@ Nothing on the list of checks CI cannot run is left open.
 
 ## Open questions
 
-- **Size.** The default (`api,mcpgateway`) is now 65 tools, about 11k tokens; `admin` adds 26
-  (about 5.4k). Per-toolset sizes are in the README. If it grows further, consider grouping
+- **Size.** The default (`api,mcpgateway`) is now 65 tools, about 11k tokens; `admin` adds 27
+  (about 5.7k), `knowledge` 6 (about 1.2k). Per-toolset sizes are in the README. If it grows further, consider grouping
   CRUD into fewer tools with an `action` argument.
 - **Overlap with point 2.** Authoring moved onto Copilot (2026-12-01): the authoring tools
   changed, none of the gaps above did, since they are plain resource management.

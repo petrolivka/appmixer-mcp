@@ -18,6 +18,7 @@ node test/smoke-http.mjs       # HTTP transport smoke
 node test/e2e-flows.mjs        # life of a flow: test, start, runs, versions, alias
 node test/e2e-copilot.mjs      # build_flow through Copilot (skips without it)
 node test/e2e-admin.mjs        # admin toolset; needs APPMIXER_ADMIN_USERNAME/PASSWORD (skips without)
+node test/e2e-knowledge.mjs    # knowledge bases; skips without the knowledgebase plugin
 node evals/run.mjs             # LLM eval suite (costs real model tokens)
 ```
 

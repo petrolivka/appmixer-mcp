@@ -1149,6 +1149,66 @@ export class AppmixerClient {
             `/system-plugins/copilot/usage/user/${encodeURIComponent(userId)}`, { query });
     }
 
+    // ---- Tenant telemetry (admin) ----
+
+    /** Tenant overview: users, flows, stores, unprocessed messages, active connectors (core 6.6+). */
+    getTelemetrySummary() {
+        return this.request<Record<string, unknown>>('/telemetry/summary');
+    }
+
+    /** Message counts and sizes grouped by month, day, user or flow (day/user/flow since core 6.6). */
+    getTelemetryMessages(query: Record<string, string | number | undefined>) {
+        return this.request<Record<string, unknown>>('/telemetry/messages', { query });
+    }
+
+    /** Connectors used per month: flows and users per app (core 6.6+). */
+    getTelemetryApps(query: Record<string, string | number | undefined>) {
+        return this.request<Record<string, unknown>>('/telemetry/apps', { query });
+    }
+
+    // ---- Knowledge bases (system plugin, core 6.6+); each user has their own ----
+
+    async listKnowledgebases(limit: number, offset: number) {
+        const response = await this.send('/system-plugins/knowledgebases', { query: { limit, offset } }, true);
+        const items = await response.json() as Record<string, unknown>[];
+        const total = Number(response.headers.get('x-total-count'));
+        return { items, total: Number.isFinite(total) ? total : undefined };
+    }
+
+    getKnowledgebase(id: string) {
+        return this.request<Record<string, unknown>>(`/system-plugins/knowledgebases/${encodeURIComponent(id)}`);
+    }
+
+    createKnowledgebase(body: { name: string; description?: string }) {
+        return this.request<Record<string, unknown>>('/system-plugins/knowledgebases', { method: 'POST', body });
+    }
+
+    updateKnowledgebase(id: string, body: { name?: string; description?: string }) {
+        return this.request<Record<string, unknown>>(`/system-plugins/knowledgebases/${encodeURIComponent(id)}`,
+            { method: 'PUT', body });
+    }
+
+    deleteKnowledgebase(id: string) {
+        return this.request<Record<string, unknown>>(`/system-plugins/knowledgebases/${encodeURIComponent(id)}`,
+            { method: 'DELETE' });
+    }
+
+    /** Convert, chunk and embed a document; the same `source` again replaces its chunks. */
+    ingestKnowledgebase(id: string, filename: string, data: Buffer, source?: string) {
+        const form = new FormData();
+        form.append('file', new Blob([new Uint8Array(data)]), filename);
+        if (source) form.append('source', source);
+        return this.request<{ stored: number; replaced: number; source: string; superseded?: boolean; messages?: unknown[] }>(
+            `/system-plugins/knowledgebases/${encodeURIComponent(id)}/ingest`,
+            { method: 'POST', rawBody: form, timeoutMs: 300_000 });
+    }
+
+    searchKnowledgebase(id: string, input: string, topK: number) {
+        return this.request<{ results: Record<string, unknown>[] }>(
+            `/system-plugins/knowledgebases/${encodeURIComponent(id)}/retrieve`,
+            { method: 'POST', body: { input, topK } });
+    }
+
     // ---- Integrations (templates published from a draft, instances users activate) ----
 
     /** Push the template's current version to its instances; a background task. */
