@@ -6,6 +6,10 @@
 //   group owns making delete_user_group refuse, and the cleanup;
 // - a probe tenant setting and a probe connector configuration (set -> read
 //   -> delete), and the refusals of secret-looking values;
+// - offboarding: transfer_resources from the group to the admin, after which the
+//   group deletes without force;
+// - operations read-only (health, audits, component usage, usage reports,
+//   Copilot usage) and stop_module_flows on a module no flow uses;
 // - update_acl's refusal to leave the admin role without a rule (nothing is
 //   written to the ACL);
 // - the regular CI user being refused by the admin tools.
@@ -224,13 +228,23 @@ try {
 
     await refused('delete_user_group', { group_id: groupId }, /still owned/);
 
-    // Deleting the store is not enough: switching in left the group a default store and tokens.
-    await call('switch_context', { group_id: groupId });
-    await call('delete_store', { store_id: storeId });
-    await call('switch_context', {});
-    await refused('delete_user_group', { group_id: groupId }, /still owned/);
+    // Offboarding: transfer_resources moves what the group owns (the store, the default store
+    // and the tokens a context switch left) to the admin, and blocks the group's user.
+    const transfer = await call('transfer_resources', { from_group_id: groupId, to_user_id: me.id, wait_seconds: 60 });
+    assert(transfer.status === 'completed' && transfer.sourceBlocked, `transfer_resources: ${JSON.stringify(transfer)}`);
+    const { stores: afterTransfer } = await call('list_stores');
+    const moved = afterTransfer.filter(store => !personalStores.some(p => p.storeId === store.storeId));
+    cleanup.push(async () => {
+        for (const store of moved) await call('delete_store', { store_id: store.storeId }).catch(() => undefined);
+    });
+    assert(moved.some(store => store.storeId === storeId), `the group's store did not move: ${JSON.stringify(afterTransfer)}`);
+    for (const store of moved) await call('delete_store', { store_id: store.storeId });
+    moved.length = 0;
+    await refused('transfer_resources', { from_group_id: groupId, to_user_id: me.id }, /already in progress or has been completed/);
+
+    // The group owns nothing now, so it deletes without force.
     await call('remove_group_member', { group_id: groupId, user_id: userId });
-    await deleteGroup(groupId);
+    await call('delete_user_group', { group_id: groupId });
     groupDeleted = true;
     const groupsAfter = await call('list_user_groups');
     assert(!groupsAfter.groups.some(g => (g.id ?? g._id) === groupId), 'group still listed after delete');
@@ -245,6 +259,26 @@ try {
         gone = !usersAfter.users.some(user => user.id === userId);
     }
     assert(gone, 'user still listed 30 s after delete_user');
+
+    // ---- Operations (read-only, plus stopping a module nothing uses) ---------
+    const health = await call('get_system_health', { include_storage: true });
+    assert(health.inputQueue && health.storage?.collections, `get_system_health: ${JSON.stringify(health).slice(0, 300)}`);
+    const audits = await call('list_audits', { page_size: 5 });
+    assert(audits.total > 0 && audits.audits.length > 0 && audits.audits[0].created,
+        `list_audits: ${JSON.stringify(audits).slice(0, 300)}`);
+    const deletes = await call('list_audits', { event_type: 'delete', page_size: 5 });
+    assert(deletes.audits.every(audit => audit.eventType === 'delete'), 'list_audits event_type filter not applied');
+    const usage = await call('get_component_usage', { component: 'appmixer.utils', limit: 5 });
+    assert(Array.isArray(usage.usage), `get_component_usage: ${JSON.stringify(usage)}`);
+    for (const kind of ['storage', 'flow_limits']) {
+        const report = await call('get_usage_report', { kind, wait_seconds: 60 });
+        assert(['completed', 'in_progress'].includes(report.status), `get_usage_report ${kind}: ${JSON.stringify(report).slice(0, 300)}`);
+    }
+    const copilot = await client.callTool({ name: 'get_copilot_usage', arguments: { group_by: 'scope' } });
+    console.log(`-- get_copilot_usage: ${copilot.content[0].text.slice(0, 200).replace(/\n/g, ' ')}`);
+    assert(!copilot.isError || /not available/.test(copilot.content[0].text), 'get_copilot_usage failed');
+    const stopped = await call('stop_module_flows', { module: `appmixer.mcpe2e${stamp}`, wait_seconds: 30 });
+    assert(stopped.status === 'completed', `stop_module_flows on an unused module: ${JSON.stringify(stopped)}`);
 } catch (err) {
     failure = err;
 }

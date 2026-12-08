@@ -44,6 +44,13 @@ export interface IntegrationTask {
     data?: unknown;
 }
 
+export type ReportKind = 'storage' | 'flow_limits';
+
+const REPORT_PATHS: Record<ReportKind, string> = {
+    storage: 'storage-usage-report',
+    flow_limits: 'flow-limits-violations-report'
+};
+
 export interface SwitchedContext {
     token: string;
     user: { id: string; contextType: 'personal' | 'group'; groupId?: string; groupName?: string };
@@ -1070,6 +1077,76 @@ export class AppmixerClient {
     /** Replaces the whole rule list of the type. */
     setAclRules(type: AclType, rules: AclRule[]) {
         return this.request<AclRule[]>(`/acl/${type}`, { method: 'POST', body: rules });
+    }
+
+    // ---- Operations (Backoffice → System) — admin scope ----
+
+    /**
+     * Move everything a user or group owns to another user or group, in the background.
+     * Core blocks the source user for good: this is offboarding, not a move of one resource.
+     */
+    transferResources(body: { sourceUserId?: string; sourceGroupId?: string; targetUserId?: string; targetGroupId?: string }) {
+        return this.request<{ ticket: string }>('/resources/transfer', { method: 'PUT', body });
+    }
+
+    /** Status of any admin background task (transfer, stopping a module's flows, reports). */
+    getSystemTask(ticket: string) {
+        return this.request<IntegrationTask>(`/system/tasks/status/${encodeURIComponent(ticket)}`);
+    }
+
+    getSystemHealth() {
+        return this.request<Record<string, unknown>>('/system/health');
+    }
+
+    getDrainStatus() {
+        return this.request<Record<string, unknown>>('/system/drain-status');
+    }
+
+    getSystemStats() {
+        return this.request<{ collections: Record<string, unknown>[]; totalSize: number; totalCount: number }>('/system/stats');
+    }
+
+    listAudits(query: Record<string, string | number | undefined>) {
+        return this.request<{ data: Record<string, unknown>[]; contentRange: string; appliedFilters?: string[] }>(
+            '/system/audits', { query });
+    }
+
+    /** Stop every flow that uses a module (e.g. "appmixer.slack"); a background task. */
+    stopModuleFlows(module: string) {
+        return this.request<{ ticket: string }>(`/system/stop-flows/${encodeURIComponent(module)}`, { method: 'POST', body: {} });
+    }
+
+    startReport(kind: ReportKind) {
+        return this.request<{ ticket: string }>(`/system/${REPORT_PATHS[kind]}`, { method: 'POST', body: {} });
+    }
+
+    /** A report's task status; once completed, also its results. */
+    getReport(kind: ReportKind, ticket: string) {
+        return this.request<IntegrationTask & Record<string, unknown>>(
+            `/system/${REPORT_PATHS[kind]}/${encodeURIComponent(ticket)}`);
+    }
+
+    /** Rows of core's component-usage index: one per component in a flow. */
+    getComponentUsage(query: Record<string, string | number | undefined>) {
+        return this.request<{ componentType?: string; flowId?: string; userId?: string; stage?: string }[]>(
+            '/stats/component-usage', { query });
+    }
+
+    rebuildComponentUsage() {
+        return this.request<{ ok: boolean }>('/stats/component-usage/build', { method: 'POST', body: {} });
+    }
+
+    getCopilotUsage(query: Record<string, string | number | undefined>) {
+        return this.request<Record<string, unknown>>('/system-plugins/copilot/usage', { query });
+    }
+
+    getCopilotDailyUsage(query: Record<string, string | number | undefined>) {
+        return this.request<{ rows: Record<string, unknown>[] }>('/system-plugins/copilot/usage/daily', { query });
+    }
+
+    getCopilotUserRequests(userId: string, query: Record<string, string | number | undefined>) {
+        return this.request<Record<string, unknown>>(
+            `/system-plugins/copilot/usage/user/${encodeURIComponent(userId)}`, { query });
     }
 
     // ---- Integrations (templates published from a draft, instances users activate) ----

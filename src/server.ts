@@ -9,6 +9,7 @@ import { registerAccountTools } from './tools/accounts.js';
 import { registerRunTools } from './tools/runs.js';
 import { registerFileTools } from './tools/files.js';
 import { registerAdminTools } from './tools/admin.js';
+import { registerOperationsTools } from './tools/operations.js';
 import { registerIntegrationTools } from './tools/integrations.js';
 import { registerContextTools } from './tools/context.js';
 import { registerWebhookTools } from './tools/webhooks.js';
@@ -45,9 +46,11 @@ switch_context moved the session into a user group's shared space.`],
   flow), a published template, and the instances users activate. After changing
   a published integration, update_integration_instances rolls it out.`],
     ['admin', `- Admin tools act on the whole tenant (connector configuration, users, groups,
-  tenant settings, access rules). Confirm with the user before any change.
+  tenant settings, access rules, operations). Confirm with the user before any change.
   Secrets (connector secrets, API keys, passwords) never go through the chat:
-  they are hidden when read and refused when written.`],
+  they are hidden when read and refused when written.
+  When someone leaves, transfer_resources moves what they own to a successor
+  and blocks them; delete_user without it deletes their work.`],
     ['mcpgateway', `- Additional tools may appear or disappear at runtime: any flow that contains a
   running "MCP Gateway" component contributes its connected tools to this server.`]
 ];
@@ -88,6 +91,7 @@ export function createAppmixerServer(config: Config, log: Logger): AppmixerMcpSe
     registerWebhookTools(tools, client);
     registerContextTools(tools, client);
     registerAdminTools(tools, client);
+    registerOperationsTools(tools, client);
 
     let gatewayManager: GatewayManager | undefined;
     if (config.tools.has('mcpgateway')) {
