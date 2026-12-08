@@ -97,7 +97,11 @@ describe('hub and quota tools', () => {
         const list = json(await client.callTool({ name: 'list_quota_managers', arguments: {} }));
         const one = json(await client.callTool({ name: 'list_quota_managers', arguments: { name: 'appmixer.slack.quota' } }));
 
-        expect(list).toMatchObject({ total: 2, customized: 1, managers: [{ name: 'appmixer.google.quota' }, { name: 'appmixer.slack.quota', differsFromDefault: true }] });
+        expect(list).toEqual({
+            total: 2,
+            customized: [{ name: 'appmixer.slack.quota', customized: true, differsFromDefault: true, sourceLines: 1 }],
+            names: ['appmixer.google.quota', 'appmixer.slack.quota']
+        });
         expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get('manager')).toBe('appmixer.slack.quota');
         expect(one.source).toBe(source);
     });

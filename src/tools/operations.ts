@@ -374,7 +374,7 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
             'quotas are edited in the Backoffice. Admin only.',
         inputSchema: {
             name: z.string().min(1).optional()
-                .describe('A manager\'s full name, e.g. "appmixer.slack.quota", for its source.'),
+                .describe('A manager\'s full name, e.g. "appmixer:slack", for its source.'),
             search: z.string().min(1).optional().describe('Only managers whose name contains this.')
         },
         annotations: { readOnlyHint: true }
@@ -387,11 +387,12 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
             }
             return textResult({ ...describeQuotaManager(manager), source: truncate(quotaSource(manager.source), 15_000) });
         }
+        // A tenant has one manager per connector, hundreds of them: names only, details for the
+        // customized ones.
         return textResult({
             total: managers.length,
-            customized: managers.filter(entry => entry.isCustom).length,
-            managers: managers.map(describeQuotaManager)
-                .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+            customized: managers.filter(entry => entry.isCustom).map(describeQuotaManager),
+            names: managers.map(entry => String(entry.name)).sort()
         });
     }));
 

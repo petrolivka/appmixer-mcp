@@ -317,9 +317,9 @@ try {
         && JSON.stringify(allowed(hubRemoved.after.settings)) === JSON.stringify(allowed(hubBefore.settings)),
         `set_hub_settings disallow did not restore the list: ${JSON.stringify(hubRemoved)}`);
     const quotas = await call('list_quota_managers');
-    assert(quotas.total === quotas.managers.length, `list_quota_managers: ${JSON.stringify(quotas).slice(0, 300)}`);
+    assert(quotas.total === quotas.names?.length, `list_quota_managers: ${String(JSON.stringify(quotas)).slice(0, 300)}`);
     if (quotas.total) {
-        const first = await call('list_quota_managers', { name: quotas.managers[0].name });
+        const first = await call('list_quota_managers', { name: quotas.names[0] });
         assert(first.source?.length > 0, `list_quota_managers one: ${JSON.stringify(first).slice(0, 300)}`);
     }
 
