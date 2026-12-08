@@ -290,6 +290,15 @@ try {
     const copilot = await client.callTool({ name: 'get_copilot_usage', arguments: { group_by: 'scope' } });
     console.log(`-- get_copilot_usage: ${copilot.content[0].text.slice(0, 200).replace(/\n/g, ' ')}`);
     assert(!copilot.isError || /not available/.test(copilot.content[0].text), 'get_copilot_usage failed');
+    const summary = await call('get_tenant_telemetry', { view: 'summary' });
+    assert(summary.users?.count > 0 && summary.flows, `telemetry summary: ${JSON.stringify(summary)}`);
+    const byUser = await call('get_tenant_telemetry', { view: 'messages', group_by: 'user', limit: 3 });
+    assert(byUser.groupBy === 'user' && Array.isArray(byUser.stats) && byUser.stats.length <= 3,
+        `telemetry messages by user: ${JSON.stringify(byUser).slice(0, 300)}`);
+    const byMonth = await call('get_tenant_telemetry', { view: 'messages' });
+    assert(Array.isArray(byMonth.stats), `telemetry messages by month: ${JSON.stringify(byMonth).slice(0, 300)}`);
+    const apps = await call('get_tenant_telemetry', { view: 'apps' });
+    assert(Array.isArray(apps.stats), `telemetry apps: ${JSON.stringify(apps).slice(0, 300)}`);
     const stopped = await call('stop_module_flows', { module: `appmixer.mcpe2e${stamp}`, wait_seconds: 30 });
     assert(stopped.status === 'completed', `stop_module_flows on an unused module: ${JSON.stringify(stopped)}`);
 } catch (err) {

@@ -264,6 +264,61 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
         });
     }));
 
+    // ---- Tenant telemetry -----------------------------------------------------
+
+    server.registerTool('get_tenant_telemetry', {
+        title: 'Get Tenant Telemetry',
+        description: 'How the whole tenant is used. view "summary": users, flows (running too), ' +
+            'stores, unprocessed messages and active connectors right now. "messages": messages ' +
+            'processed, by month, day, user or flow (top N), optionally for given users or flows. ' +
+            '"apps": per month, which connectors are used and by how many flows and users. ' +
+            'Admin only.',
+        inputSchema: {
+            view: z.enum(['summary', 'messages', 'apps']),
+            from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+                .describe('YYYY-MM-DD. Default: 30 days ago for messages by day, user or flow; 12 months ago by month; this month for apps.'),
+            to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; default today.'),
+            group_by: z.enum(['month', 'day', 'user', 'flow']).default('month')
+                .describe('For messages. day, user and flow cover at most 92 days.'),
+            user_id: objectId.optional().describe('For messages: only this user.'),
+            flow_id: z.string().optional().describe('For messages: only this flow.'),
+            limit: z.number().int().min(1).max(100).default(20).describe('For messages by user or flow: top N.')
+        },
+        annotations: { readOnlyHint: true }
+    }, admin(async ({ view, from, to, group_by, user_id, flow_id, limit }) => {
+        const today = new Date();
+        const day = (date: Date) => date.toISOString().slice(0, 10);
+        const daysAgo = (days: number) => day(new Date(today.getTime() - days * 86_400_000));
+        try {
+            if (view === 'summary') {
+                return textResult(await client.getTelemetrySummary());
+            }
+            if (view === 'apps') {
+                return textResult(await client.getTelemetryApps({ from, to }));
+            }
+            // Core 6.5 answers 500 without a range, so one is always sent.
+            const result = await client.getTelemetryMessages({
+                from: from ?? (group_by === 'month' ? daysAgo(365) : daysAgo(30)),
+                to: to ?? day(today),
+                groupBy: group_by,
+                userId: user_id,
+                flowId: flow_id,
+                limit: group_by === 'user' || group_by === 'flow' ? limit : undefined
+            });
+            return textResult({
+                ...result,
+                note: group_by !== 'month' && result.groupBy === undefined
+                    ? 'This core version groups messages by month only (day, user and flow need core 6.6).'
+                    : undefined
+            });
+        } catch (err) {
+            if (err instanceof ApiError && err.status === 404) {
+                throw new Error(`The "${view}" view needs Appmixer core 6.6 or newer.`);
+            }
+            throw err;
+        }
+    }));
+
     // ---- Stopping a module's flows -------------------------------------------
 
     server.registerTool('stop_module_flows', {

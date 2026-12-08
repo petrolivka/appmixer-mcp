@@ -92,7 +92,7 @@ that flow is tracked in [`docs/phase-3b-platform.md`](docs/phase-3b-platform.md)
 | `APPMIXER_ACCESS_TOKEN` | Appmixer access token (JWT). Recommended over username/password. |
 | `APPMIXER_USERNAME` | Appmixer username — only needed when no token is provided, or to let the server renew expired tokens automatically. |
 | `APPMIXER_PASSWORD` | Appmixer password (see above). |
-| `TOOLS` | Enabled toolsets, comma-separated: `flows`, `authoring`, `accounts`, `data`, `insights`, `integrations`, `mcpgateway`, `admin`; `api` is the first six, `all` everything. Default `api,mcpgateway`. See [Tools](#tools). |
+| `TOOLS` | Enabled toolsets, comma-separated: `flows`, `authoring`, `accounts`, `data`, `insights`, `integrations`, `mcpgateway`, `knowledge`, `admin`; `api` is the first six, `all` everything. Default `api,mcpgateway`. See [Tools](#tools). |
 
 ### Authentication notes
 
@@ -104,7 +104,7 @@ that flow is tracked in [`docs/phase-3b-platform.md`](docs/phase-3b-platform.md)
 
 ## Tools
 Tools come in toolsets, chosen with `TOOLS` (comma-separated). The default,
-`api,mcpgateway`, enables everything but `admin`; `api` stands for the six toolsets below.
+`api,mcpgateway`, enables everything but `knowledge` and `admin`; `api` stands for the six toolsets below.
 Every tool schema costs context in each conversation, so a client that only
 watches flows can run with `TOOLS=flows,insights`. Sizes as measured from
 `tools/list` (tokens estimated as characters / 4):
@@ -118,11 +118,13 @@ watches flows can run with `TOOLS=flows,insights`. Sizes as measured from
 | `insights` | 9 | 1,700 |
 | `integrations` | 4 | 900 |
 | `mcpgateway` | dynamic | — |
-| `admin` | 26 | 5,400 |
+| `knowledge` | 6 | 1,150 |
+| `admin` | 27 | 5,700 |
 
 `admin` is never part of the default or of `api`: it needs a token with the
 admin scope and acts on the whole tenant, so enable it explicitly
-(`TOOLS=api,admin`; `all` includes it).
+(`TOOLS=api,admin`; `all` includes it). `knowledge` is opt-in as well
+(`TOOLS=api,mcpgateway,knowledge`): it needs core 6.6 with the knowledgebase plugin.
 
 Three tools are always registered (≈ 400 tokens): `get_tenant_info` (the
 tenant's appmixer-core version, tenant ID and Studio URL, and whether that core
@@ -285,6 +287,21 @@ gets a password nobody sees plus an email to set their own.
 | `get_usage_report` | read | Users over their storage quota or flow limits (computed in the background). |
 | `get_component_usage` | read | Which components the tenant's flows use: uses, flows, running flows, users. |
 | `get_copilot_usage` | read | Copilot requests and tokens by user, group or scope, daily totals, one user's requests. |
+| `get_tenant_telemetry` | read | Tenant-wide traffic: a summary, messages by month, day, user or flow, and app usage (core 6.6). |
+
+### Knowledge (`TOOLS=knowledge`)
+
+Knowledge bases: your own document collections that flows search for
+retrieval-augmented generation. Needs core 6.6 or newer with the knowledgebase
+plugin; on an older tenant the tools say so.
+
+| Tool | Kind | Description |
+|---|---|---|
+| `list_knowledge_bases` | read | Your knowledge bases, or one with its document and chunk counts. |
+| `create_knowledge_base` / `update_knowledge_base` | write | Create one, rename it or change its description. |
+| `delete_knowledge_base` | destructive | Delete one with all its documents. |
+| `ingest_knowledge` | write | Add a document (text, Markdown, HTML, CSV, PDF, Office, EPUB, ZIP) as text, base64 or a file from Appmixer's file storage, up to 20 MB; the same source replaces the earlier version. |
+| `search_knowledge` | read | Search by meaning: the closest chunks with their source and score. |
 
 ### MCP Gateway tools (`TOOLS=mcpgateway`)
 
@@ -316,6 +333,8 @@ APPMIXER_BASE_URL=... APPMIXER_USERNAME=... APPMIXER_PASSWORD=... node test/e2e-
 # Admin toolset as a user with the admin scope; creates and deletes a throwaway user, group,
 # tenant setting and connector configuration; skips without the admin credentials:
 APPMIXER_BASE_URL=... APPMIXER_ADMIN_USERNAME=... APPMIXER_ADMIN_PASSWORD=... node test/e2e-admin.mjs
+# Knowledge bases — skips without the knowledgebase plugin; costs a few embedding calls:
+APPMIXER_BASE_URL=... APPMIXER_USERNAME=... APPMIXER_PASSWORD=... node test/e2e-knowledge.mjs
 
 ```
 
