@@ -92,10 +92,33 @@ export function describeAudit(audit: Record<string, unknown>, includeDiff: boole
     };
 }
 
+type UsageRow = {
+    componentType?: string; stage?: string; value1?: string; value2?: string; flowId?: string; userId?: string;
+};
+
+/** A storage report row without the per-collection breakdown, which is large. */
+export function describeStorageRow(row: Record<string, unknown>) {
+    return {
+        userId: row.userId,
+        username: row.username,
+        email: row.email,
+        totalMB: row.totalMB,
+        usagePercentage: row.usagePercentage,
+        status: row.status,
+        violatesLimit: row.violatesLimit,
+        isBlocked: row.isBlocked,
+        softLimitMB: typeof row.softLimitBytes === 'number' ? Math.round(row.softLimitBytes / 1048576) : undefined,
+        hardLimitMB: typeof row.hardLimitBytes === 'number' ? Math.round(row.hardLimitBytes / 1048576) : undefined,
+        rule: row.ruleName ?? undefined
+    };
+}
+
 /** Rows of the component-usage index summed per component type. */
-export function summarizeComponentUsage(rows: { componentType?: string; flowId?: string; userId?: string; stage?: string }[]) {
+export function summarizeComponentUsage(rows: UsageRow[]) {
     const byType = new Map<string, { flows: Set<string>; users: Set<string>; running: Set<string>; uses: number }>();
-    for (const row of rows) {
+    for (const raw of rows) {
+        // Core returns the index's stored field names: value1 is the component type, value2 the stage.
+        const row = { ...raw, componentType: raw.componentType ?? raw.value1, stage: raw.stage ?? raw.value2 };
         const type = row.componentType ?? '(unknown)';
         const entry = byType.get(type) ?? { flows: new Set(), users: new Set(), running: new Set(), uses: 0 };
         entry.uses++;
@@ -298,12 +321,14 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
         };
         if (reportKind === 'storage') {
             const rows = (report.reports as Record<string, unknown>[] | undefined) ?? [];
+            const violating = rows.filter(row => row.violatesLimit || row.isBlocked);
             return textResult({
                 ticket: id,
                 status,
                 summary: report.summary,
                 totalRows: rows.length,
-                largestFirst: rows.slice(0, limit).map(strip)
+                violating: violating.slice(0, limit).map(describeStorageRow),
+                largestFirst: rows.slice(0, limit).map(describeStorageRow)
             });
         }
         const { status: _s, state: _st, stepsDone: _d, stepsTotal: _tt, metadata, ...rest } = report as Record<string, unknown>;

@@ -29,7 +29,7 @@ describe('operations helpers', () => {
             { componentType: 'appmixer.slack.list.SendChannelMessage', flowId: 'f1', userId: 'u1', stage: 'running' },
             { componentType: 'appmixer.slack.list.SendChannelMessage', flowId: 'f1', userId: 'u1', stage: 'running' },
             { componentType: 'appmixer.slack.list.SendChannelMessage', flowId: 'f2', userId: 'u2', stage: 'stopped' },
-            { componentType: 'appmixer.utils.timers.Scheduler', flowId: 'f2', userId: 'u2', stage: 'stopped' }
+            { value1: 'appmixer.utils.timers.Scheduler', value2: 'stopped', flowId: 'f2', userId: 'u2' }
         ])).toEqual([
             { componentType: 'appmixer.slack.list.SendChannelMessage', uses: 3, flows: 2, runningFlows: 1, users: 2 },
             { componentType: 'appmixer.utils.timers.Scheduler', uses: 1, flows: 1, runningFlows: 0, users: 1 }
@@ -159,9 +159,9 @@ describe('operations tools', () => {
                 status: 'completed', state: 'completed',
                 summary: { totalUsers: 3, usersViolatingLimits: 1 },
                 reports: [
-                    { _id: 'x', ticket: 't3', userId: 'u1', totalBytes: 300 },
-                    { _id: 'y', ticket: 't3', userId: 'u2', totalBytes: 200 },
-                    { _id: 'z', ticket: 't3', userId: 'u3', totalBytes: 100 }
+                    { _id: 'x', ticket: 't3', userId: 'u1', totalMB: 3, violatesLimit: true, byCollection: { big: 1 } },
+                    { _id: 'y', ticket: 't3', userId: 'u2', totalMB: 2 },
+                    { _id: 'z', ticket: 't3', userId: 'u3', totalMB: 1 }
                 ]
             }));
         const client = await connectedClient();
@@ -174,9 +174,10 @@ describe('operations tools', () => {
         expect(fetchMock.mock.calls[1][0]).toBe(`${BASE_URL}/system/storage-usage-report/t3`);
         expect(result).toMatchObject({
             ticket: 't3', status: 'completed', totalRows: 3,
-            largestFirst: [{ userId: 'u1', totalBytes: 300 }, { userId: 'u2', totalBytes: 200 }]
+            violating: [{ userId: 'u1', totalMB: 3, violatesLimit: true }],
+            largestFirst: [{ userId: 'u1', totalMB: 3 }, { userId: 'u2', totalMB: 2 }]
         });
-        expect(result.largestFirst[0]._id).toBeUndefined();
+        expect(result.largestFirst[0].byCollection).toBeUndefined();
     });
 
     it('get_component_usage filters by component and running flows', async () => {

@@ -281,7 +281,8 @@ try {
     const deletes = await call('list_audits', { event_type: 'delete', page_size: 5 });
     assert(deletes.audits.every(audit => audit.eventType === 'delete'), 'list_audits event_type filter not applied');
     const usage = await call('get_component_usage', { component: 'appmixer.utils', limit: 5 });
-    assert(Array.isArray(usage.usage), `get_component_usage: ${JSON.stringify(usage)}`);
+    assert(Array.isArray(usage.usage) && usage.usage.every(row => row.componentType.startsWith('appmixer.utils')),
+        `get_component_usage: ${JSON.stringify(usage)}`);
     for (const kind of ['storage', 'flow_limits']) {
         const report = await call('get_usage_report', { kind, wait_seconds: 60 });
         assert(['completed', 'in_progress'].includes(report.status), `get_usage_report ${kind}: ${JSON.stringify(report).slice(0, 300)}`);

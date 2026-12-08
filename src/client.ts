@@ -1128,7 +1128,7 @@ export class AppmixerClient {
 
     /** Rows of core's component-usage index: one per component in a flow. */
     getComponentUsage(query: Record<string, string | number | undefined>) {
-        return this.request<{ componentType?: string; flowId?: string; userId?: string; stage?: string }[]>(
+        return this.request<{ componentType?: string; stage?: string; value1?: string; value2?: string; flowId?: string; userId?: string }[]>(
             '/stats/component-usage', { query });
     }
 
