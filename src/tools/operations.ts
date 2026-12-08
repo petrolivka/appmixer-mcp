@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AppmixerClient, IntegrationTask, ReportKind } from '../client.js';
 import { ApiError } from '../errors.js';
 import { currentCallSignal, pause } from '../cancellation.js';
-import { safeHandler, textResult } from '../format.js';
+import { safeHandler, textResult, truncate } from '../format.js';
 
 /**
  * Operating the tenant (toolset `admin`; every route needs the admin scope):
@@ -158,6 +158,28 @@ export function summarizeComponentUsage(rows: UsageRow[]) {
             users: entry.users.size
         }))
         .sort((a, b) => b.uses - a.uses);
+}
+
+/** Quota manager source as text; core may hand it out base64-encoded, as it stores it. */
+export function quotaSource(value: unknown): string {
+    if (typeof value !== 'string') return '';
+    if (/^[A-Za-z0-9+/=\s]+$/.test(value) && value.length % 4 === 0) {
+        const decoded = Buffer.from(value, 'base64').toString('utf8');
+        if (!decoded.includes('\uFFFD') && /[\s;{}()]/.test(decoded)) return decoded;
+    }
+    return value;
+}
+
+/** One quota manager in a list: its name, whether an admin changed it, and its size. */
+export function describeQuotaManager(manager: Record<string, unknown>) {
+    const source = quotaSource(manager.source);
+    const defaultSource = quotaSource(manager.defaultSource);
+    return {
+        name: manager.name,
+        customized: Boolean(manager.isCustom),
+        ...(manager.isCustom && defaultSource ? { differsFromDefault: defaultSource !== source } : {}),
+        sourceLines: source ? source.split('\n').length : 0
+    };
 }
 
 function forbiddenHint(err: unknown): never {
@@ -340,6 +362,38 @@ export function registerOperationsTools(server: McpServer, client: AppmixerClien
             }
             throw err;
         }
+    }));
+
+    // ---- Quotas (read-only) --------------------------------------------------
+
+    server.registerTool('list_quota_managers', {
+        title: 'List Quota Managers',
+        description: 'The quota managers that throttle connectors\' API calls (rate limits per ' +
+            'connector, user or account): which exist and which an admin customized in the ' +
+            'Backoffice. Give name for one manager with its source code (its rules). Read-only: ' +
+            'quotas are edited in the Backoffice. Admin only.',
+        inputSchema: {
+            name: z.string().min(1).optional()
+                .describe('A manager\'s full name, e.g. "appmixer:slack", for its source.'),
+            search: z.string().min(1).optional().describe('Only managers whose name contains this.')
+        },
+        annotations: { readOnlyHint: true }
+    }, admin(async ({ name, search }) => {
+        const managers = await client.listQuotaManagers(name ?? search);
+        if (name) {
+            const manager = managers.find(entry => entry.name === name);
+            if (!manager) {
+                throw new Error(`No quota manager "${name}". Similar: ${managers.map(entry => entry.name).join(', ') || 'none'}.`);
+            }
+            return textResult({ ...describeQuotaManager(manager), source: truncate(quotaSource(manager.source), 15_000) });
+        }
+        // A tenant has one manager per connector, hundreds of them: names only, details for the
+        // customized ones.
+        return textResult({
+            total: managers.length,
+            customized: managers.filter(entry => entry.isCustom).map(describeQuotaManager),
+            names: managers.map(entry => String(entry.name)).sort()
+        });
     }));
 
     // ---- Stopping a module's flows -------------------------------------------

@@ -1166,6 +1166,30 @@ export class AppmixerClient {
         return this.request<Record<string, unknown>>('/telemetry/apps', { query });
     }
 
+    // ---- Automation Hub (the end-user catalogue of integrations) ----
+
+    /** Last 30 days of the user's integration templates; an admin sees every template. */
+    getHubAnalytics() {
+        return this.request<Record<string, unknown>>('/automation-hub/analytics');
+    }
+
+    getHubSettings() {
+        return this.request<{ id: string; settings: Record<string, unknown>; createdAt: string | null; updatedAt: string | null }>(
+            '/automation-hub/settings');
+    }
+
+    /** Replaces the whole settings object (admin). */
+    setHubSettings(settings: Record<string, unknown>) {
+        return this.request<{ id: string; settings: Record<string, unknown> }>('/automation-hub/settings',
+            { method: 'POST', body: { settings } });
+    }
+
+    // ---- Quota managers (admin) ----
+
+    listQuotaManagers(manager?: string) {
+        return this.request<Record<string, unknown>[]>('/quota', { query: { manager } });
+    }
+
     // ---- Knowledge bases (system plugin, core 6.6+); each user has their own ----
 
     async listKnowledgebases(limit: number, offset: number) {

@@ -128,5 +128,9 @@ for (const kind of ['templates', 'drafts', 'instances']) {
     assert(!wrongType, `list_integrations ${kind} returned a ${wrongType?.type}`);
 }
 
+// Automation Hub analytics of the user's own templates (none is fine).
+const analytics = await call('get_hub_analytics');
+assert(analytics.metrics && analytics.lists, `get_hub_analytics: ${JSON.stringify(analytics).slice(0, 300)}`);
+
 await client.close();
 console.log('E2E DATA OK');

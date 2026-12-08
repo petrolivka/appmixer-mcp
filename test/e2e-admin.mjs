@@ -106,7 +106,7 @@ try {
     const { tools } = await client.listTools();
     const names = new Set(tools.map(tool => tool.name));
     for (const name of ['list_users', 'create_user_group', 'get_acl', 'update_acl', 'set_tenant_setting',
-        'set_connector_config', 'switch_context']) {
+        'set_connector_config', 'switch_context', 'set_hub_settings', 'list_quota_managers']) {
         assert(names.has(name), `${name} not registered with TOOLS=admin`);
     }
 
@@ -302,6 +302,27 @@ try {
     const utils = await call('get_tenant_telemetry', { view: 'apps', app: 'appmixer.utils' });
     assert(utils.stats.every(month => month.apps.every(entry => entry.app === 'appmixer.utils')),
         `telemetry apps for one app: ${JSON.stringify(utils).slice(0, 300)}`);
+
+    // ---- Automation Hub settings and quotas -------------------------------
+    const hubEmail = `mcp-e2e-${stamp}@example.com`;
+    const allowed = settings => settings.sharing?.allowedEmails ?? [];
+    const hubBefore = await call('get_hub_settings');
+    assert(hubBefore.settings && hubBefore.shareLogin, `get_hub_settings: ${JSON.stringify(hubBefore)}`);
+    cleanup.push(() => call('set_hub_settings', { disallow_emails: [hubEmail] }));
+    const hubAdded = await call('set_hub_settings', { allow_emails: [hubEmail] });
+    assert(hubAdded.changed && allowed(hubAdded.after.settings).includes(hubEmail),
+        `set_hub_settings allow: ${JSON.stringify(hubAdded)}`);
+    const hubRemoved = await call('set_hub_settings', { disallow_emails: [hubEmail.toUpperCase()] });
+    assert(!allowed(hubRemoved.after.settings).includes(hubEmail)
+        && JSON.stringify(allowed(hubRemoved.after.settings)) === JSON.stringify(allowed(hubBefore.settings)),
+        `set_hub_settings disallow did not restore the list: ${JSON.stringify(hubRemoved)}`);
+    const quotas = await call('list_quota_managers');
+    assert(quotas.total === quotas.names?.length, `list_quota_managers: ${String(JSON.stringify(quotas)).slice(0, 300)}`);
+    if (quotas.total) {
+        const first = await call('list_quota_managers', { name: quotas.names[0] });
+        assert(first.source?.length > 0, `list_quota_managers one: ${JSON.stringify(first).slice(0, 300)}`);
+    }
+
     const stopped = await call('stop_module_flows', { module: `appmixer.mcpe2e${stamp}`, wait_seconds: 30 });
     assert(stopped.status === 'completed', `stop_module_flows on an unused module: ${JSON.stringify(stopped)}`);
 } catch (err) {

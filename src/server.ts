@@ -12,6 +12,7 @@ import { registerAdminTools } from './tools/admin.js';
 import { registerOperationsTools } from './tools/operations.js';
 import { registerKnowledgeTools } from './tools/knowledge.js';
 import { registerIntegrationTools } from './tools/integrations.js';
+import { registerHubTools } from './tools/hub.js';
 import { registerContextTools } from './tools/context.js';
 import { registerWebhookTools } from './tools/webhooks.js';
 import { compatibilityWarning } from './tenant.js';
@@ -45,7 +46,8 @@ switch_context moved the session into a user group's shared space.`],
   and list_unprocessed_messages for messages parked after an error.`],
     ['integrations', `- Integrations are flows offered to the tenant's users: a draft (edited like any
   flow), a published template, and the instances users activate. After changing
-  a published integration, update_integration_instances rolls it out.`],
+  a published integration, update_integration_instances rolls it out;
+  get_hub_analytics shows how they do in the Automation Hub.`],
     ['admin', `- Admin tools act on the whole tenant (connector configuration, users, groups,
   tenant settings, access rules, operations). Confirm with the user before any change.
   Secrets (connector secrets, API keys, passwords) never go through the chat:
@@ -92,6 +94,7 @@ export function createAppmixerServer(config: Config, log: Logger): AppmixerMcpSe
     registerRunTools(tools, client);
     registerFileTools(tools, client);
     registerIntegrationTools(tools, client);
+    registerHubTools(tools, client);
     registerWebhookTools(tools, client);
     registerContextTools(tools, client);
     registerAdminTools(tools, client);
