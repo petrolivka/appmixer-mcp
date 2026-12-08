@@ -3,7 +3,7 @@
     "manifest_version": "0.4",
     "name": "appmixer-mcp",
     "display_name": "Appmixer",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "Build, run and observe Appmixer automation flows from your MCP client.",
     "long_description": "Connects your Appmixer tenant to an MCP client. List, start, stop and troubleshoot flows; inspect execution logs; send app events. Build and change automations from a natural-language brief through Appmixer Copilot (it must be enabled on the tenant), then dry-run a component before the flow is started. Flows containing a running \"MCP Gateway\" component contribute their own tools to the session.\n\nRequires an Appmixer tenant and a user account. Prefer an access token over a username and password; a dedicated non-admin user keeps the token's reach limited.",
     "author": {

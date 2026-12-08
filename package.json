@@ -1,6 +1,6 @@
 {
     "name": "appmixer-mcp",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "MCP server for Appmixer — control, observe and (soon) build Appmixer flows from any MCP client.",
     "type": "module",
     "main": "dist/index.js",
