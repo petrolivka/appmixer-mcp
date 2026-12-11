@@ -72,7 +72,7 @@
         "tools": {
             "type": "string",
             "title": "Enabled tool groups",
-            "description": "Comma-separated toolsets: flows, authoring, accounts, data, insights, integrations, mcpgateway (tools published by MCP Gateway components in your flows), knowledge (knowledge bases; core 6.6), admin (tenant administration; needs an admin user). \"api\" is the first six, \"all\" everything.",
+            "description": "Comma-separated toolsets: flows (run and watch flows, versions, webhooks, URL aliases), authoring (build and change flows through Appmixer Copilot), accounts (connected accounts and your OAuth apps), data (data stores and files), insights (runs, logs, failed messages, usage, limits), integrations (integration templates and instances, Automation Hub analytics), mcpgateway (tools published by MCP Gateway components in your flows), knowledge (knowledge bases; core 6.6), admin (tenant administration; needs an admin user). \"api\" is the first six, \"all\" everything. Example: api,mcpgateway,knowledge,admin.",
             "default": "api,mcpgateway",
             "required": false
         }
