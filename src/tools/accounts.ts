@@ -172,7 +172,9 @@ export function registerAccountTools(server: McpServer, client: AppmixerClient):
         title: 'Test Account',
         description: 'Check whether a connected account still works, i.e. whether the service still ' +
             'accepts its credentials. Use it when a component fails with an authentication error. ' +
-            'If it does not work, the user has to connect it again with connect_account.',
+            'If it does not work, the user has to connect it again with connect_account. It runs the ' +
+            'connector\'s own check, which may not cover every credential (a Slack account can pass ' +
+            'with no bot token), so a passing account can still fail in a flow: test_flow tells.',
         inputSchema: {
             account_id: z.string().min(1).describe('The ID of the account (see list_accounts).')
         },

@@ -129,6 +129,24 @@ describe('run, log and file tools', () => {
         expect(result).toMatchObject({ logId: 'logstash-1/x1', msg: { a: 1 }, severity: 'info' });
     });
 
+    it('get_log reads a refused record through the flow\'s logs', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ message: 'Found log but it belongs to another user' }, 403))
+            .mockResolvedValueOnce(jsonResponse({ hits: [{ _index: 'logstash-1', _id: 'x1', msg: '{"a":1}', severity: 'error' }] }))
+            .mockResolvedValueOnce(jsonResponse({ message: 'forbidden' }, 403));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'get_log', arguments: { log_id: 'logstash-1/x1', flow_id: 'f1' } }));
+        const withoutFlow = await client.callTool({ name: 'get_log', arguments: { log_id: 'logstash-1/x1' } });
+
+        const search = new URL(fetchMock.mock.calls[1][0]);
+        expect(search.searchParams.get('flowId')).toBe('f1');
+        expect(search.searchParams.get('query')).toBe('_id:"x1"');
+        expect(result).toMatchObject({ logId: 'logstash-1/x1', msg: { a: 1 }, severity: 'error' });
+        expect(withoutFlow.isError).toBe(true);
+        expect((withoutFlow.content as { text: string }[])[0].text).toContain('flow_id');
+    });
+
     it('list_files narrows the listing to the token\'s own user', async () => {
         fetchMock
             .mockResolvedValueOnce(jsonResponse({ id: 'u1', username: 'me' }))

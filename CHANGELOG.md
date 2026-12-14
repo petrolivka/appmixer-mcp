@@ -74,6 +74,16 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 
 ### Fixed
 
+- Secrets stay out of tool results: account profiles hide secret-looking
+  fields (Slack's `botToken` was shown by `list_accounts`), and every result
+  replaces well-known token formats (Slack, GitHub, OpenAI and Anthropic keys,
+  AWS key IDs, Google access tokens, Bearer values).
+- `test_flow` reports why a run failed (core's reason, or the run's error
+  logs) instead of a bare `status: error`, and its description explains the
+  three modes (whole flow like Studio's Test button, made-up trigger output,
+  one step) and that `payload` and `input_data` are keyed by port name.
+- `get_log` reads a record core's single-record route refuses through the
+  flow's logs (`flow_id`).
 - Large results stay whole: `list_apps` pages and searches, `get_acl` prints
   one line per rule with filters, telemetry and quota lists are summarized.
 - Copilot is called under `/system-plugins`, where core serves it, and its

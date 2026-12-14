@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AppmixerClient } from '../client.js';
+import { ApiError } from '../errors.js';
 import { safeHandler, textResult, truncate } from '../format.js';
 
 const FLOW_ID = z.string().min(1).describe('The ID of the flow (see list_flows).');
@@ -116,16 +117,36 @@ export function registerRunTools(server: McpServer, client: AppmixerClient): voi
             'and the error with its details. get_flow_logs shortens messages; use this when you need ' +
             'all of one.',
         inputSchema: {
-            log_id: z.string().min(3).describe('The logId of a record from get_flow_logs.')
+            log_id: z.string().min(3).describe('The logId of a record from get_flow_logs.'),
+            flow_id: z.string().min(1).optional()
+                .describe('The flow the record belongs to (the id given to get_flow_logs).')
         },
         annotations: { readOnlyHint: true }
-    }, safeHandler(async ({ log_id }) => {
+    }, safeHandler(async ({ log_id, flow_id }) => {
         const slash = log_id.indexOf('/');
         if (slash <= 0 || slash === log_id.length - 1) {
             throw new Error('Invalid log_id: expected "<index>/<id>" as returned by get_flow_logs.');
         }
-        const record = await client.getLog(log_id.slice(0, slash), log_id.slice(slash + 1));
-        const source = { ...(record._source || {}) };
+        const index = log_id.slice(0, slash);
+        const id = log_id.slice(slash + 1);
+        let source: Record<string, unknown>;
+        try {
+            source = { ...((await client.getLog(index, id))._source || {}) };
+        } catch (err) {
+            // Core's single-record route only lets the record's userId or a share through, so it
+            // refuses records without a userId (and admins); the flow's log search, which checks
+            // access by flow, returns the same record whole.
+            if (!(err instanceof ApiError && err.status === 403)) throw err;
+            if (!flow_id) {
+                throw new Error('The tenant refused this log record. Call get_log again with flow_id ' +
+                    '(the flow you read the logs of): the record is then read through the flow\'s logs.');
+            }
+            const { hits } = await client.getLogs(flow_id, { query: `_id:"${id.replace(/"/g, '')}"`, size: 1 });
+            const hit = hits?.[0];
+            if (!hit) throw new Error(`No log record ${log_id} in flow ${flow_id}.`);
+            const { _index: _i, _id: _d, _source, ...fields } = hit as Record<string, unknown>;
+            source = { ...(_source && typeof _source === 'object' ? _source as Record<string, unknown> : fields) };
+        }
         // Messages are stored as JSON strings; parsed, they read better and truncate more usefully.
         for (const key of ['msg', 'err']) {
             if (typeof source[key] === 'string') {

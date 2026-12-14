@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AppmixerClient } from '../client.js';
 import { describeError } from '../errors.js';
 import { safeHandler, textResult, truncate } from '../format.js';
+import { maskSecrets } from '../secrets.js';
 
 async function validationSummary(client: AppmixerClient, flowId: string): Promise<unknown> {
     try {
@@ -69,25 +70,35 @@ export function registerAuthoringTools(server: McpServer, client: AppmixerClient
             accountId: account.accountId ?? account.id,
             service: account.service,
             name: account.displayName ?? account.name,
-            profile: account.profileInfo
+            // Some connectors keep tokens in the profile (Slack: botToken).
+            profile: maskSecrets(account.profileInfo)
         }));
         return textResult({ count: rows.length, accounts: rows });
     }));
 
     server.registerTool('test_flow', {
         title: 'Test Flow',
-        description: 'Test-run a single component (and its downstream graph) of a flow without ' +
-            'starting the flow. Provide the input data the component should receive; returns the ' +
-            'outputs each component produced. The flow does not need to be running. Use this to ' +
-            'verify a flow works before start_flow.',
+        description: 'Test-run a flow, or one step of it, without starting the flow; returns what each ' +
+            'component produced, and why it failed. The flow does not need to be running. Three modes:\n' +
+            '- Whole flow, like the Test button in Studio: component_id of the TRIGGER and nothing else. ' +
+            'The trigger fetches real data from its service (or reuses its last logged output, or a sample ' +
+            'from its schema), and the components after it run on that data, with real effects (a ' +
+            'message is really sent).\n' +
+            '- Whole flow on made-up data: the trigger with `payload`, which replaces the trigger\'s ' +
+            'output; the trigger itself does not run.\n' +
+            '- One step: an action\'s component_id with `input_data`; that component and the ones ' +
+            'after it run.\n' +
+            'Both `payload` and `input_data` are keyed by PORT NAME (see get_flow): `payload` by the ' +
+            'trigger\'s output port, usually {"out": {...}}; `input_data` by the action\'s input ' +
+            'port, usually {"in": {...}}. Use this to verify a flow before start_flow.',
         inputSchema: {
             id: z.string().min(1).describe('The ID of the flow.'),
             component_id: z.string().min(1)
-                .describe('The component to inject test input into (typically the first action after the trigger, or the trigger itself with `payload`).'),
+                .describe('The trigger to test the whole flow, or the action to test from.'),
             input_data: z.record(z.string(), z.unknown()).optional()
-                .describe('Input for the tested component, keyed by its inPort name, e.g. {"in": {"to": "x@example.com"}}.'),
+                .describe('For an action: its input keyed by input port, e.g. {"in": {"to": "x@example.com"}}.'),
             payload: z.record(z.string(), z.unknown()).optional()
-                .describe('Webhook-style payload when testing a trigger component.'),
+                .describe('For a trigger: the output to pretend it produced, keyed by output port, e.g. {"out": {"subject": "Hi"}}. Leave out to run the trigger for real.'),
             timeout_seconds: z.number().int().min(5).max(120).default(30)
                 .describe('How long to wait for the test to finish.')
         },
@@ -110,9 +121,12 @@ export function registerAuthoringTools(server: McpServer, client: AppmixerClient
 
         const doneEvent = events.find(e => e.event === 'test:done');
         const errorEvent = events.find(e => e.event === 'test:error');
+        const done = (doneEvent?.data ?? {}) as Record<string, unknown>;
+        // The run's own failure (core puts it in test:done) is not a component error.
+        if (typeof done.error === 'string' && done.error) errors.push({ error: done.error });
         let status: unknown;
         if (doneEvent) {
-            status = (doneEvent.data as Record<string, unknown>).status;
+            status = done.status;
         } else if (errorEvent) {
             // The run failed server-side; reporting this as a timeout would send
             // the caller after the wrong fix.
@@ -122,10 +136,23 @@ export function registerAuthoringTools(server: McpServer, client: AppmixerClient
         } else {
             status = 'incomplete';
         }
+        // A failure the events do not explain (a component that logged its error instead of
+        // reporting it) is in the test run's logs, which Studio shows.
+        const testRunId = typeof done.testRunId === 'string' ? done.testRunId : undefined;
+        if (status !== 'completed' && !errors.length && testRunId) {
+            const logs = await client.getLogs(id, { testRunId, query: 'severity:error', size: 5 }).catch(() => undefined);
+            for (const hit of logs?.hits ?? []) {
+                errors.push({ componentId: hit.componentId, componentType: hit.componentType, error: truncate(String(hit.err ?? hit.msg ?? ''), 1_000) });
+            }
+        }
         return textResult({
             status,
+            testRunId,
             outputs,
             errors: errors.length ? errors : undefined,
+            note: status !== 'completed' && !errors.length
+                ? 'The run did not complete and core gave no reason; see get_flow_logs for this flow.'
+                : undefined,
             events: events.map(e => e.event)
         });
     }));
@@ -161,7 +188,7 @@ export function registerAuthoringTools(server: McpServer, client: AppmixerClient
         inputSchema: { id: z.string().min(1).describe('The ID of the flow.') },
         annotations: { readOnlyHint: true }
     }, safeHandler(async ({ id }) => {
-        return textResult(await client.getFlowAccounts(id));
+        return textResult(maskSecrets(await client.getFlowAccounts(id)));
     }));
 
     server.registerTool('assign_account', {
@@ -182,7 +209,8 @@ export function registerAuthoringTools(server: McpServer, client: AppmixerClient
     server.registerTool('validate_flow', {
         title: 'Validate Flow',
         description: 'Validate an Appmixer flow server-side. Returns per-component errors (wrong ' +
-            'port names, missing required fields, invalid variables). A flow must be valid to start.',
+            'port names, missing required fields, invalid variables). A flow must be valid to start. ' +
+            'It checks the flow\'s structure only, not whether its accounts work: use test_flow for that.',
         inputSchema: { id: z.string().min(1).describe('The ID of the flow to validate.') },
         annotations: { readOnlyHint: true }
     }, safeHandler(async ({ id }) => {
