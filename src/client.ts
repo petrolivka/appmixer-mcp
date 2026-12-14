@@ -618,11 +618,12 @@ export class AppmixerClient {
 
     /** Log records of a flow; `sort` defaults to core's oldest-first. */
     getLogs(flowId: string, options: {
-        query?: string; size?: number; from?: number; sort?: string; includes?: string[];
+        query?: string; size?: number; from?: number; sort?: string; includes?: string[]; testRunId?: string;
     } = {}) {
         return this.request<{ hits?: Record<string, unknown>[]; nextFrom?: number }>('/logs', {
             query: {
                 flowId,
+                testRunId: options.testRunId,
                 query: options.query,
                 size: options.size,
                 from: options.from,

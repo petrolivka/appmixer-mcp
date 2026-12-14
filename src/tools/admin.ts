@@ -4,6 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AclRule, AppmixerClient } from '../client.js';
 import { ApiError } from '../errors.js';
 import { MAX_RESULT_CHARS, safeHandler, textResult } from '../format.js';
+import { SECRET_KEY, maskSecrets } from '../secrets.js';
 
 /**
  * Backoffice tasks (toolset `admin`, off by default; every route needs the
@@ -12,8 +13,7 @@ import { MAX_RESULT_CHARS, safeHandler, textResult } from '../format.js';
  * user gets a password nobody sees plus an email to set their own.
  */
 
-/** Configuration keys treated as secrets, by name: connectors do not mark them. */
-export const SECRET_KEY = /secret|password|passwd|pwd|token|private|credential|signing|cert|salt|key/i;
+export { SECRET_KEY } from '../secrets.js';
 
 const SECRET_HINT = 'Set secrets in the Backoffice (connector configuration); they never go ' +
     'through the chat.';
@@ -466,13 +466,7 @@ export function secretFields(value: unknown, path = ''): string[] {
     });
 }
 
-function maskDeep(value: unknown, key = ''): unknown {
-    if (Array.isArray(value)) return value.map(item => maskDeep(item, key));
-    if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([k, item]) => [k, maskDeep(item, k)]));
-    }
-    return typeof value === 'string' && value !== '' && SECRET_KEY.test(key) ? '(set, hidden)' : value;
-}
+const maskDeep = maskSecrets;
 
 /**
  * A stored tenant setting (always a string in core) as the model may see it.

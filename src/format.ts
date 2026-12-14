@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { withCallSignal } from './cancellation.js';
 import { describeError } from './errors.js';
+import { redactTokens } from './secrets.js';
 
 export const MAX_RESULT_CHARS = 20_000;
 
@@ -10,7 +11,8 @@ export function truncate(text: string, max: number): string {
 }
 
 export function textResult(value: unknown, maxChars = MAX_RESULT_CHARS): CallToolResult {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    // Last net for secrets: well-known token formats never leave the server, whatever the tool.
+    const text = redactTokens(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
     return { content: [{ type: 'text', text: truncate(text, maxChars) }] };
 }
 

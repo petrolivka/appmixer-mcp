@@ -86,7 +86,7 @@ export function registerApiTools(server: McpServer, client: AppmixerClient): voi
             'correlation_id (see list_flow_runs) or to failures with errors_only; `query` adds an ' +
             'Apache Lucene filter over fields such as "msg", "port", "portType", "componentId", ' +
             '"componentType" and "severity". Messages are shortened; get_log with a record\'s logId ' +
-            'returns it whole.',
+            '(and this flow\'s id) returns it whole.',
         inputSchema: {
             id: FLOW_ID,
             correlation_id: z.string().min(1).optional()
