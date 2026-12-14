@@ -43,6 +43,18 @@ describe('integration tools', () => {
         expect(result).toMatchObject({ kind: 'instances', integrations: [{ flowId: 'i1', templateId: 't1', owner: 'u2' }] });
     });
 
+    it('list_integrations finds an integration by the ID given as search', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse([]))
+            .mockResolvedValueOnce(jsonResponse({ flowId: 'tmpl-12345', name: 'Sync', type: 'integration-template', stage: 'stopped', userId: 'u1', mtime: 0 }));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'list_integrations', arguments: { search: 'tmpl-12345' } }));
+
+        expect(fetchMock.mock.calls[1][0]).toBe(`${BASE_URL}/flows/tmpl-12345`);
+        expect(result).toMatchObject({ returned: 1, integrations: [{ flowId: 'tmpl-12345' }] });
+    });
+
     it('update_integration_instances returns the finished task', async () => {
         fetchMock
             .mockResolvedValueOnce(jsonResponse({ ticket: 'tk' }))

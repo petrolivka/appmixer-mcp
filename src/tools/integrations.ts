@@ -91,7 +91,12 @@ export function registerIntegrationTools(server: McpServer, client: AppmixerClie
     }, safeHandler(async ({ kind, template_id, search, limit, offset }) => {
         const filters = [`type:${INTEGRATION_KINDS[template_id ? 'instances' : kind]}`];
         if (template_id) filters.push(`templateId:${template_id}`);
-        const flows = await client.getFlows({ pattern: search, filter: filters.join(','), limit, offset });
+        let flows = await client.getFlows({ pattern: search, filter: filters.join(','), limit, offset });
+        // `search` matches names only; agents often pass an ID they were given. Look it up as one.
+        if (!flows.length && search && !template_id && /^[\w-]{8,}$/.test(search)) {
+            const byId = await client.getFlow(search).catch(() => undefined) as Record<string, unknown> | undefined;
+            if (byId && byId.type === INTEGRATION_KINDS[kind]) flows = [byId];
+        }
         return textResult({
             kind: template_id ? 'instances' : kind,
             returned: flows.length,

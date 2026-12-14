@@ -23,6 +23,7 @@
         "prepare": "node scripts/prepare.mjs",
         "dev": "tsx src/index.ts",
         "test": "vitest run",
+        "eval:selection": "npm run build && node evals/selection/run.mjs",
         "test:watch": "vitest",
         "prepublishOnly": "npm run build && npm test",
         "release": "commit-and-tag-version"
