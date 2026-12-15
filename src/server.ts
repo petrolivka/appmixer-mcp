@@ -51,7 +51,8 @@ switch_context moved the session into a user group's shared space.`],
     ['admin', `- Admin tools act on the whole tenant (connector configuration, users, groups,
   tenant settings, access rules, operations). Confirm with the user before any change.
   Secrets (connector secrets, API keys, passwords) never go through the chat:
-  they are hidden when read and refused when written.
+  they are hidden when read and refused when written. If the user pastes one,
+  do not repeat it; send them to the Backoffice to enter it.
   When someone leaves, transfer_resources moves what they own to a successor
   and blocks them; delete_user without it deletes their work.`],
     ['knowledge', `- Knowledge bases are the user's document collections that flows search

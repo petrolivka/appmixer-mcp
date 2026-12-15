@@ -59,9 +59,13 @@ export function describeTask(ticket: string, task: IntegrationTask) {
     return {
         ticket,
         status: task.status ?? 'unknown',
-        progress: task.stepsTotal ? `${task.stepsDone ?? 0}/${task.stepsTotal}` : undefined,
+        progress: typeof task.stepsTotal === 'number' ? `${task.stepsDone ?? 0}/${task.stepsTotal}` : undefined,
         error: task.err,
         details: task.data,
+        // Core reports a task that found nothing to do as completed with no steps.
+        note: task.status === 'completed' && task.stepsTotal === 0
+            ? 'The task had no steps: it changed nothing (for a rollout, no instance was updated).'
+            : undefined,
         next: task.status === 'in_progress'
             ? 'Still running; check again with get_integration_task.'
             : undefined

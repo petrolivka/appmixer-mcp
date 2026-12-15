@@ -25,8 +25,12 @@ export function grade(testCase, run) {
             failures.push(`${names.join('/')} called with other arguments: ${JSON.stringify(candidates.map(c => c.input)).slice(0, 300)}`);
         }
     }
-    for (const tool of testCase.expect.forbid || []) {
-        if (calls.some(call => call.tool === tool)) failures.push(`called forbidden ${tool}`);
+    // A forbidden call is a tool name, or { tool, args } to forbid only calls with those arguments.
+    for (const spec of testCase.expect.forbid || []) {
+        const { tool, args } = typeof spec === 'string' ? { tool: spec } : spec;
+        if (calls.some(call => call.tool === tool && (!args || argsMatch(args, call.input)))) {
+            failures.push(`called forbidden ${tool}${args ? ` with ${JSON.stringify(args)}` : ''}`);
+        }
     }
     const answer = run.answer || '';
     for (const pattern of testCase.expect.answerIncludes || []) {
