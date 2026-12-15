@@ -291,14 +291,26 @@ export function registerApiTools(server: McpServer, client: AppmixerClient): voi
     server.registerTool('send_app_event', {
         title: 'Send App Event',
         description: 'Send a named App Event to Appmixer. All running flows of this user that contain ' +
-            'an OnAppEvent trigger for this event name will receive it.',
+            'an OnAppEvent trigger for this event name will receive it. Returns the flows that ' +
+            'received it; to see what a flow did with it, call list_flow_runs on that flow (logs ' +
+            'appear a few seconds later).',
         inputSchema: {
             event: z.string().min(1).describe('The name of the event.'),
             data: z.record(z.string(), z.unknown()).optional().describe('Event payload.')
         },
         annotations: { destructiveHint: false, openWorldHint: true }
     }, safeHandler(async ({ event, data }) => {
-        const result = await client.sendAppEvent(event, data);
-        return textResult(result ?? `App event "${event}" sent.`);
+        const result = await client.sendAppEvent(event, data) as
+            { triggers?: Record<string, unknown>[]; errors?: unknown[] } | undefined;
+        if (!result || !Array.isArray(result.triggers)) return textResult(result ?? `App event "${event}" sent.`);
+        // The plugin's correlationId matches a reply to this request; it is not the run's
+        // correlation ID in the logs, and agents looked the run up by it and found nothing.
+        return textResult({
+            receivedBy: result.triggers.map(({ flowId, componentId }) => ({ flowId, componentId })),
+            errors: result.errors?.length ? result.errors : undefined,
+            note: result.triggers.length
+                ? 'To see the run, call list_flow_runs on the flow; logs appear a few seconds later.'
+                : 'No running flow listens to this event.'
+        });
     }));
 }

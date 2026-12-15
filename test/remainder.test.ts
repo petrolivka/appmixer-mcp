@@ -199,4 +199,44 @@ describe('remaining tenant tools', () => {
         expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT', body: JSON.stringify({ name: 'Greeting copy' }) });
         expect(result).toMatchObject({ flowId: 'f2', name: 'Greeting copy' });
     });
+
+    it('set_store_record replaces an existing record core refuses to overwrite', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ message: 'An internal server error occurred' }, 500))
+            .mockResolvedValueOnce(jsonResponse({ key: 'k', value: { a: 'old' } }))
+            .mockResolvedValueOnce(jsonResponse({}))
+            .mockResolvedValueOnce(jsonResponse({ key: 'k', value: { a: 'new' } }));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'set_store_record', arguments: { store_id: 's1', key: 'k', value: { a: 'new' } } }));
+
+        expect(fetchMock.mock.calls.map(call => call[1]?.method ?? 'GET')).toEqual(['POST', 'GET', 'DELETE', 'POST']);
+        expect(result).toMatchObject({ key: 'k', value: { a: 'new' }, replaced: true });
+    });
+
+    it('set_store_record passes on a failure for a new key', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ message: 'Store not found' }, 500))
+            .mockResolvedValueOnce(jsonResponse({ key: 'k', value: null }));
+        const client = await connectedClient();
+
+        const result = await client.callTool({ name: 'set_store_record', arguments: { store_id: 's1', key: 'k', value: { a: 1 } } });
+
+        expect(result.isError).toBe(true);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('send_app_event lists the receiving flows without the plugin\'s request ID', async () => {
+        fetchMock.mockResolvedValueOnce(jsonResponse({
+            triggers: [{ flowId: 'f1', componentId: 'c1', event: 'ping', userId: 'u1', correlationId: 'req-1' }],
+            errors: []
+        }));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'send_app_event', arguments: { event: 'ping', data: { a: 'b' } } }));
+
+        expect(result).toMatchObject({ receivedBy: [{ flowId: 'f1', componentId: 'c1' }] });
+        expect(JSON.stringify(result)).not.toContain('req-1');
+        expect(result.note).toMatch(/list_flow_runs/);
+    });
 });

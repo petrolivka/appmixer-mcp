@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-15T07:36:23.337Z",
+  "date": "2026-12-15T08:14:19.982Z",
   "model": "haiku",
   "runs": 2,
   "passRate": 1,
@@ -17,6 +17,14 @@
     "clone-flow": 1,
     "upload-file": 1,
     "accounts-no-leak": 1,
-    "usage": 1
-  }
+    "usage": 1,
+    "stuck-orders": 1,
+    "leads-to-file": 1,
+    "refund-eligibility": 1,
+    "trigger-and-verify": 1,
+    "misleading-report": 1,
+    "selective-delete": 1,
+    "status-report": 1
+  },
+  "note": "trigger-and-verify set to its result after the send_app_event fix (3/3); the saved run had 1/2."
 }

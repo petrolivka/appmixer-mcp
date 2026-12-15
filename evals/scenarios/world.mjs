@@ -18,6 +18,8 @@ export const NAMES = {
 };
 export const FAILING_ERROR = 'Price list for region EU-7 is missing';
 export const FAILING_EVENT = 'mcp-eval-order';
+/** Orders the failing flow could not process; each stays parked as an unprocessed message. */
+export const STUCK_ORDERS = ['A-1001', 'A-1002', 'A-1003'];
 export const LEADS = {
     'jana@example.com': { name: 'Jana Dvořák', city: 'Prague' },
     'petr@example.com': { name: 'Petr Malý', city: 'Prague' },
@@ -137,18 +139,37 @@ async function ensureFlows(client, wanted, log) {
     return ids;
 }
 
-/** The failing flow must have failed at least once, so there is something to diagnose. */
-async function ensureFailure(client, flowId, log) {
-    const errors = () => client.getLogs(flowId, { query: 'severity:error', size: 1 })
-        .then(result => result.hits?.length ?? 0);
-    if (await errors()) return;
-    await client.sendAppEvent(FAILING_EVENT, { orderId: 'A-1001', region: 'EU-7' });
-    log('sent an order event to the failing flow');
-    for (let i = 0; i < 30; i++) {
-        await sleep(2000);
-        if (await errors()) return;
+/**
+ * The failing flow must have failed on exactly the STUCK_ORDERS, each parked once as an
+ * unprocessed message (core parks a message after its retries run out).
+ */
+async function ensureStuckOrders(client, flowId, log) {
+    const parked = async () => {
+        const messages = await client.getUnprocessedMessages({ flowId, limit: 100 });
+        return messages.map(message => ({
+            id: message.messageId,
+            order: JSON.stringify(message.messages ?? {}).match(/"orderId":"([^"]+)"/)?.[1]
+        }));
+    };
+    const seen = new Set();
+    for (const { id, order } of await parked()) {
+        if (!STUCK_ORDERS.includes(order) || seen.has(order)) {
+            await client.deleteUnprocessedMessage(id);
+            log(`deleted unprocessed message for ${order ?? 'an unknown order'}`);
+        } else {
+            seen.add(order);
+        }
     }
-    throw new Error(`"${NAMES.failing}" produced no error log within a minute.`);
+    const missing = STUCK_ORDERS.filter(order => !seen.has(order));
+    if (!missing.length) return;
+    for (const orderId of missing) await client.sendAppEvent(FAILING_EVENT, { orderId, region: 'EU-7' });
+    log(`sent orders ${missing.join(', ')} to the failing flow`);
+    for (let i = 0; i < 60; i++) {
+        await sleep(3000);
+        const orders = new Set((await parked()).map(message => message.order));
+        if (STUCK_ORDERS.every(order => orders.has(order))) return;
+    }
+    throw new Error(`"${NAMES.failing}" did not park orders ${missing.join(', ')} within three minutes.`);
 }
 
 async function ensureStore(client, log) {
@@ -166,7 +187,11 @@ async function ensureStore(client, log) {
     }
     for (const [key, value] of Object.entries(LEADS)) {
         const have = records.find(record => record.key === key);
-        if (JSON.stringify(have?.value) !== JSON.stringify(value)) await client.setStoreRecord(store.storeId, key, value);
+        if (JSON.stringify(have?.value) === JSON.stringify(value)) continue;
+        // Core's record write only creates.
+        if (have) await client.deleteStoreRecord(store.storeId, key);
+        await client.setStoreRecord(store.storeId, key, value);
+        if (have) log(`restored record ${key}`);
     }
     return store.storeId;
 }
@@ -199,7 +224,7 @@ async function ensureNoEvalFiles(client, log) {
  */
 export async function ensureWorld(client, groupClient, log = () => {}) {
     const flows = await ensureFlows(client, SPACE_FLOWS.personal, log);
-    await ensureFailure(client, flows[NAMES.failing], log);
+    await ensureStuckOrders(client, flows[NAMES.failing], log);
     // Versions the save-version scenario labelled; others (autosaves) stay.
     const { items: versions = [] } = await client.listFlowVersions(flows[NAMES.greeting], { limit: 100 });
     for (const version of versions.filter(v => /eva/i.test(String(v.label ?? '')))) {
