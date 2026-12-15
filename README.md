@@ -360,6 +360,13 @@ Run it before releases or after changing the authoring tools' descriptions
 or output formats — it is the regression test for the parts of this server that
 unit tests cannot cover.
 
+`evals/selection/` checks tool selection across all tools: 111 prompts, each run
+as a fresh `claude -p` session against a fake tenant, graded on the tools the
+agent called, their arguments, and what its answer must not contain (secrets).
+Run it after changing tool descriptions (`npm run eval:selection`, Haiku by
+default). The strategy, coverage and how to read the results are in
+[`docs/evals.md`](docs/evals.md).
+
 ### Releasing
 
 Releases are cut locally with `npm run release`

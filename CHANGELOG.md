@@ -84,6 +84,8 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
   one step) and that `payload` and `input_data` are keyed by port name.
 - `get_log` reads a record core's single-record route refuses through the
   flow's logs (`flow_id`).
+- `list_integrations` finds an integration by the ID given as `search`
+  (found by the tool-selection eval: agents pass IDs there).
 - Large results stay whole: `list_apps` pages and searches, `get_acl` prints
   one line per rule with filters, telemetry and quota lists are summarized.
 - Copilot is called under `/system-plugins`, where core serves it, and its
@@ -93,7 +95,9 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 
 ### Testing
 
-- 166 unit tests.
+- 175 unit tests.
+- Tool-selection eval (`evals/selection/`, `docs/evals.md`): 111 prompts covering
+  all 102 tools, run with `claude -p` against a fake tenant; 111/111 on Haiku.
 - Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
   `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and
   `e2e-admin` (as an admin user; also checks that a regular user is refused).
