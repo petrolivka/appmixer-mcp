@@ -185,4 +185,18 @@ describe('remaining tenant tools', () => {
         expect(fetchMock.mock.calls[0][0]).toBe(`${BASE_URL}/flows/f1/versions/v3/clone`);
         expect(result).toMatchObject({ flowId: 'f2', fromVersion: 'v3' });
     });
+
+    it('clone_flow names the copy, ignoring an empty prefix', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ cloneId: 'f2' }))
+            .mockResolvedValueOnce(jsonResponse({ flowId: 'f2' }));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'clone_flow', arguments: { id: 'f1', name: 'Greeting copy', prefix: '' } }));
+
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({});
+        expect(fetchMock.mock.calls[1][0]).toBe(`${BASE_URL}/flows/f2`);
+        expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'PUT', body: JSON.stringify({ name: 'Greeting copy' }) });
+        expect(result).toMatchObject({ flowId: 'f2', name: 'Greeting copy' });
+    });
 });

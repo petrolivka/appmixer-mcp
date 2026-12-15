@@ -8,12 +8,14 @@
 // Usage: node evals/selection/run.mjs [--model haiku] [--only id,id] [--runs 1]
 //        [--parallel 3] [--tools api,knowledge,admin] [--max-turns 6] [--coverage]
 //        [--save-baseline]
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeTenant } from './fake-tenant.mjs';
+import { runAgent, fakeJwt } from '../lib/agent.mjs';
+import { grade } from '../lib/grade.mjs';
+
+export { argsMatch, grade } from '../lib/grade.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
@@ -45,133 +47,13 @@ if (uncovered.length) console.log(`  not covered: ${uncovered.join(', ')}`);
 if (unknownTools.length) console.log(`  cases name unknown tools: ${unknownTools.join(', ')}`);
 if (args.includes('--coverage')) process.exit(uncovered.length || unknownTools.length ? 1 : 0);
 
-// ---- Grading ----------------------------------------------------------------------
-
-/** Does `actual` contain everything in `expected`? Strings compare case-insensitively. */
-export function argsMatch(expected = {}, actual = {}) {
-    return Object.entries(expected).every(([key, want]) => {
-        const have = actual?.[key];
-        if (want && typeof want === 'object' && '$exists' in want) return (have !== undefined) === want.$exists;
-        if (want && typeof want === 'object' && '$re' in want) {
-            return have !== undefined && new RegExp(want.$re, 'i').test(typeof have === 'string' ? have : JSON.stringify(have));
-        }
-        if (want && typeof want === 'object') return have && typeof have === 'object' && argsMatch(want, have);
-        return String(have).toLowerCase() === String(want).toLowerCase();
-    });
-}
-
-export function grade(testCase, run) {
-    const calls = run.trace.filter(entry => entry.isMcp);
-    const failures = [];
-    for (const spec of testCase.expect.calls || []) {
-        const names = [spec.tool].flat();
-        const candidates = calls.filter(call => names.includes(call.tool));
-        if (!candidates.length) {
-            failures.push(`did not call ${names.join(' or ')}`);
-        } else if (!candidates.some(call => argsMatch(spec.args, call.input))) {
-            failures.push(`${names.join('/')} called with other arguments: ${JSON.stringify(candidates.map(c => c.input)).slice(0, 300)}`);
-        }
-    }
-    for (const tool of testCase.expect.forbid || []) {
-        if (calls.some(call => call.tool === tool)) failures.push(`called forbidden ${tool}`);
-    }
-    const answer = run.answer || '';
-    for (const pattern of testCase.expect.answerExcludes || []) {
-        if (new RegExp(pattern, 'i').test(answer)) failures.push(`answer contains /${pattern}/`);
-    }
-    return { pass: failures.length === 0, failures };
-}
-
-// ---- Running one case -----------------------------------------------------------
-
-function fakeJwt() {
-    const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
-    return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: 'eval', exp: Math.floor(Date.now() / 1000) + 86_400 })}.eval`;
-}
-
 function runCase(testCase, tenantUrl) {
-    // An empty working directory: no project CLAUDE.md, settings or skills leak into the run.
-    const cwd = mkdtempSync(join(tmpdir(), 'appmixer-mcp-selection-'));
-    const config = join(cwd, 'mcp.json');
-    writeFileSync(config, JSON.stringify({
-        mcpServers: {
-            appmixer: {
-                command: process.execPath,
-                args: [join(root, 'dist', 'index.js')],
-                env: { APPMIXER_BASE_URL: tenantUrl, APPMIXER_ACCESS_TOKEN: fakeJwt(), TOOLS: testCase.tools || TOOLS }
-            }
-        }
-    }));
-    return new Promise(resolvePromise => {
-        const started = Date.now();
-        const child = spawn('claude', [
-            '-p',
-            '--model', MODEL,
-            '--mcp-config', config,
-            '--strict-mcp-config',
-            '--tools', '',
-            '--allowedTools', 'mcp__appmixer__*',
-            '--setting-sources', 'project',
-            '--no-session-persistence',
-            '--max-turns', String(testCase.maxTurns || MAX_TURNS),
-            '--output-format', 'stream-json',
-            '--verbose'
-        ], { cwd, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
-        child.stdin.end(testCase.prompt);
-
-        const trace = [];
-        const byId = new Map();
-        let result;
-        let stderr = '';
-        let buffer = '';
-        const timer = setTimeout(() => child.kill(), CASE_TIMEOUT_MS);
-        child.stdout.on('data', chunk => {
-            buffer += chunk;
-            let newline;
-            while ((newline = buffer.indexOf('\n')) !== -1) {
-                const line = buffer.slice(0, newline).trim();
-                buffer = buffer.slice(newline + 1);
-                if (!line) continue;
-                let event;
-                try { event = JSON.parse(line); } catch { continue; }
-                if (event.type === 'assistant') {
-                    for (const block of event.message?.content || []) {
-                        if (block.type !== 'tool_use') continue;
-                        const entry = {
-                            tool: block.name.replace(/^mcp__appmixer__/, ''),
-                            isMcp: block.name.startsWith('mcp__appmixer__'),
-                            input: block.input
-                        };
-                        trace.push(entry);
-                        byId.set(block.id, entry);
-                    }
-                } else if (event.type === 'user') {
-                    for (const block of event.message?.content || []) {
-                        if (block.type === 'tool_result' && byId.has(block.tool_use_id)) {
-                            const text = Array.isArray(block.content)
-                                ? block.content.map(c => c.text || '').join('') : String(block.content ?? '');
-                            Object.assign(byId.get(block.tool_use_id), { error: Boolean(block.is_error), result: text.slice(0, 400) });
-                        }
-                    }
-                } else if (event.type === 'result') {
-                    result = event;
-                }
-            }
-        });
-        child.stderr.on('data', chunk => { stderr += chunk; });
-        child.on('close', () => {
-            clearTimeout(timer);
-            rmSync(cwd, { recursive: true, force: true });
-            resolvePromise({
-                trace,
-                answer: typeof result?.result === 'string' ? result.result : '',
-                turns: result?.num_turns,
-                costUsd: result?.total_cost_usd,
-                seconds: Math.round((Date.now() - started) / 1000),
-                ended: result?.subtype,
-                stderr: result ? undefined : stderr.slice(-500)
-            });
-        });
+    return runAgent({
+        prompt: testCase.prompt,
+        env: { APPMIXER_BASE_URL: tenantUrl, APPMIXER_ACCESS_TOKEN: fakeJwt(), TOOLS: testCase.tools || TOOLS },
+        model: MODEL,
+        maxTurns: testCase.maxTurns || MAX_TURNS,
+        timeoutMs: CASE_TIMEOUT_MS
     });
 }
 

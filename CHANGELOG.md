@@ -86,6 +86,9 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
   flow's logs (`flow_id`).
 - `list_integrations` finds an integration by the ID given as `search`
   (found by the tool-selection eval: agents pass IDs there).
+- `clone_flow` names the copy (`name`) and ignores an empty `prefix`, which core
+  rejected. Without a way to name the copy, agents renamed it through
+  `build_flow`, spending Copilot credits (found by the scenario eval).
 - Large results stay whole: `list_apps` pages and searches, `get_acl` prints
   one line per rule with filters, telemetry and quota lists are summarized.
 - Copilot is called under `/system-plugins`, where core serves it, and its
@@ -95,9 +98,11 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 
 ### Testing
 
-- 175 unit tests.
-- Tool-selection eval (`evals/selection/`, `docs/evals.md`): 111 prompts covering
-  all 102 tools, run with `claude -p` against a fake tenant; 111/111 on Haiku.
+- 176 unit tests.
+- Tool-selection eval (`evals/selection/`, `docs/evals.md`): 112 prompts covering
+  all 102 tools, run with `claude -p` against a fake tenant.
+- Scenario eval (`evals/scenarios/`): 14 real tasks on the dev tenant as a
+  dedicated eval user, graded on tool calls, the answer and the tenant's state.
 - Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
   `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and
   `e2e-admin` (as an admin user; also checks that a regular user is refused).

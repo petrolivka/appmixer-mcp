@@ -407,6 +407,11 @@ export class AppmixerClient {
         return this.request(`/flows/${encodeURIComponent(id)}`, { method: 'DELETE' });
     }
 
+    /** A partial update: core keeps the rest of the flow. */
+    renameFlow(id: string, name: string) {
+        return this.request(`/flows/${encodeURIComponent(id)}`, { method: 'PUT', body: { name } });
+    }
+
     commandFlow(id: string, command: 'start' | 'stop') {
         return this.request(`/flows/${encodeURIComponent(id)}/coordinator`, {
             method: 'POST',

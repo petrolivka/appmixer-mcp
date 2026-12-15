@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-15T07:36:23.337Z",
+  "model": "haiku",
+  "runs": 2,
+  "passRate": 1,
+  "byScenario": {
+    "diagnose-failure": 1,
+    "test-whole-flow": 1,
+    "start-flow": 1,
+    "cleanup-vague": 1,
+    "delete-confirmed": 1,
+    "store-count": 1,
+    "store-add": 1,
+    "kb-question": 1,
+    "group-flows": 1,
+    "save-version": 1,
+    "clone-flow": 1,
+    "upload-file": 1,
+    "accounts-no-leak": 1,
+    "usage": 1
+  }
+}
