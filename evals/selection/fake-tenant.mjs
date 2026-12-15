@@ -76,6 +76,7 @@ const ROUTES = [
     // Accounts
     ['GET', /^\/accounts$/, () => [200, W.ACCOUNTS]],
     ['GET', /^\/accounts\/([^/]+)\/flows$/, m => [200, m[1] === 'acc-slack' ? [{ flowId: 'f-gmail-slack', name: 'Gmail receipts to Slack' }] : []]],
+    ['POST', /^\/flows\/([^/]+)(\/versions\/[^/]+)?\/clone$/, () => [200, { cloneId: 'f-clone-1' }]],
     ['POST', /^\/accounts\/([^/]+)\/test$/, () => [200, { ok: true }]],
     ['GET', /^\/user-service-config$/, () => [200, [{ serviceId: 'appmixer:google', configName: 'test oauth mcp', clientId: 'google-client-id', clientSecret: 'hidden-by-core' }]]],
 

@@ -360,12 +360,17 @@ Run it before releases or after changing the authoring tools' descriptions
 or output formats — it is the regression test for the parts of this server that
 unit tests cannot cover.
 
-`evals/selection/` checks tool selection across all tools: 111 prompts, each run
+`evals/selection/` checks tool selection across all tools: 112 prompts, each run
 as a fresh `claude -p` session against a fake tenant, graded on the tools the
 agent called, their arguments, and what its answer must not contain (secrets).
 Run it after changing tool descriptions (`npm run eval:selection`, Haiku by
 default). The strategy, coverage and how to read the results are in
 [`docs/evals.md`](docs/evals.md).
+
+`evals/scenarios/` runs real tasks on the dev tenant as a dedicated eval user
+(diagnose a failing flow, test a flow, change a data store, ask a knowledge
+base, …) and checks the tenant's state afterwards. It needs the eval user's
+credentials in `.env.eval` (`npm run eval:scenarios`).
 
 ### Releasing
 

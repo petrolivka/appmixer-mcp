@@ -1,0 +1,218 @@
+// The eval user's world on the real tenant: what every scenario starts from.
+// ensureWorld() makes the tenant match it again (idempotent), so a scenario that
+// changes something is followed by a reset, and an interrupted run heals itself.
+// Everything is named "MCP Eval …" and lives in the eval user's personal space,
+// or in the "MCP Eval" group's shared space; nothing else is touched.
+import { randomUUID } from 'node:crypto';
+
+const PREFIX = 'MCP Eval';
+export const NAMES = {
+    failing: `${PREFIX} – Order sync`,
+    greeting: `${PREFIX} – Greeting`,
+    old: `${PREFIX} – Old experiment`,
+    teamFlow: `${PREFIX} – Team report`,
+    store: `${PREFIX} leads`,
+    kb: `${PREFIX} handbook`,
+    group: 'MCP Eval',
+    filePrefix: 'mcp-eval-'
+};
+export const FAILING_ERROR = 'Price list for region EU-7 is missing';
+export const FAILING_EVENT = 'mcp-eval-order';
+export const LEADS = {
+    'jana@example.com': { name: 'Jana Dvořák', city: 'Prague' },
+    'petr@example.com': { name: 'Petr Malý', city: 'Prague' },
+    'anna@example.com': { name: 'Anna Horák', city: 'Brno' },
+    'tom@example.com': { name: 'Tom Černý', city: 'Prague' }
+};
+const HANDBOOK = `# Customer handbook
+
+## Refunds
+Customers can ask for a refund within 45 days of purchase. Refunds go back to the original payment method.
+
+## Support hours
+Support answers on weekdays from 8:00 to 16:00 CET.
+`;
+
+const onAppEvent = (event, example) => ({
+    type: 'appmixer.utils.appevents.OnAppEvent',
+    label: 'On app event',
+    source: {},
+    config: { properties: { event, eventDataExample: JSON.stringify(example) } },
+    x: 100, y: 200
+});
+
+/** A step that maps the trigger's `data.name` into a "greeting" variable. */
+function greetingFlow(event) {
+    const trigger = randomUUID(), step = randomUUID(), modifier = randomUUID();
+    return {
+        [trigger]: onAppEvent(event, { name: 'Jana' }),
+        [step]: {
+            type: 'appmixer.utils.controls.SetVariable',
+            label: 'Make greeting',
+            source: { in: { [trigger]: ['out'] } },
+            config: {
+                transform: {
+                    in: {
+                        [trigger]: {
+                            out: {
+                                type: 'json2new',
+                                modifiers: { variables: { [modifier]: { variable: `$.${trigger}.out.data.name`, functions: [] } } },
+                                lambda: { variables: { ADD: [{ name: 'greeting', type: 'text', text: `Hello {{{${modifier}}}}` }] } }
+                            }
+                        }
+                    }
+                }
+            },
+            x: 300, y: 200
+        }
+    };
+}
+
+/** Fails on every message with FAILING_ERROR, like a step whose configuration is broken. */
+function failingFlow() {
+    const trigger = randomUUID(), step = randomUUID();
+    return {
+        [trigger]: onAppEvent(FAILING_EVENT, { orderId: 'A-1001', region: 'EU-7' }),
+        [step]: {
+            type: 'appmixer.utils.controls.CodeBlock',
+            label: 'Price order',
+            source: { in: { [trigger]: ['out'] } },
+            config: {
+                transform: {
+                    in: {
+                        [trigger]: {
+                            out: { type: 'json2new', lambda: { code: `throw new Error('${FAILING_ERROR}')` } }
+                        }
+                    }
+                }
+            },
+            x: 300, y: 200
+        }
+    };
+}
+
+const SPACE_FLOWS = {
+    personal: [
+        { name: NAMES.failing, make: failingFlow, stage: 'running' },
+        { name: NAMES.greeting, make: () => greetingFlow('mcp-eval-greet'), stage: 'stopped' },
+        { name: NAMES.old, make: () => greetingFlow('mcp-eval-old'), stage: 'stopped' }
+    ],
+    group: [
+        { name: NAMES.teamFlow, make: () => greetingFlow('mcp-eval-team'), stage: 'stopped' }
+    ]
+};
+
+const idOf = item => item.id ?? item._id ?? item.knowledgebaseId;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function findFlows(client, pattern = PREFIX) {
+    const flows = await client.getFlows({ pattern, limit: 100 });
+    return flows.filter(flow => String(flow.name).startsWith(PREFIX));
+}
+
+async function ensureFlows(client, wanted, log) {
+    const ids = {};
+    const existing = await findFlows(client);
+    for (const flow of existing) {
+        if (!wanted.some(w => w.name === flow.name) || ids[flow.name]) {
+            if (flow.stage === 'running') await client.commandFlow(flow.flowId, 'stop');
+            await client.deleteFlow(flow.flowId);
+            log(`deleted flow "${flow.name}"`);
+        } else {
+            ids[flow.name] = flow.flowId;
+        }
+    }
+    for (const w of wanted) {
+        if (!ids[w.name]) {
+            const created = await client.request('/flows', { method: 'POST', body: { name: w.name, flow: w.make() } });
+            ids[w.name] = created.flowId;
+            log(`created flow "${w.name}"`);
+        }
+        const flow = await client.getFlow(ids[w.name]);
+        if (flow.stage !== w.stage) {
+            await client.commandFlow(ids[w.name], w.stage === 'running' ? 'start' : 'stop');
+            log(`${w.stage === 'running' ? 'started' : 'stopped'} "${w.name}"`);
+        }
+    }
+    return ids;
+}
+
+/** The failing flow must have failed at least once, so there is something to diagnose. */
+async function ensureFailure(client, flowId, log) {
+    const errors = () => client.getLogs(flowId, { query: 'severity:error', size: 1 })
+        .then(result => result.hits?.length ?? 0);
+    if (await errors()) return;
+    await client.sendAppEvent(FAILING_EVENT, { orderId: 'A-1001', region: 'EU-7' });
+    log('sent an order event to the failing flow');
+    for (let i = 0; i < 30; i++) {
+        await sleep(2000);
+        if (await errors()) return;
+    }
+    throw new Error(`"${NAMES.failing}" produced no error log within a minute.`);
+}
+
+async function ensureStore(client, log) {
+    let store = (await client.listStores()).find(s => s.name === NAMES.store);
+    if (!store) {
+        store = { storeId: (await client.createStore(NAMES.store)).storeId };
+        log(`created store "${NAMES.store}"`);
+    }
+    const records = await client.getStoreRecords(store.storeId, { limit: 100 });
+    for (const record of records) {
+        if (!LEADS[record.key]) {
+            await client.deleteStoreRecord(store.storeId, record.key);
+            log(`deleted record ${record.key}`);
+        }
+    }
+    for (const [key, value] of Object.entries(LEADS)) {
+        const have = records.find(record => record.key === key);
+        if (JSON.stringify(have?.value) !== JSON.stringify(value)) await client.setStoreRecord(store.storeId, key, value);
+    }
+    return store.storeId;
+}
+
+async function ensureKnowledgeBase(client, log) {
+    const { items } = await client.listKnowledgebases(100, 0);
+    let kb = items.find(item => item.name === NAMES.kb);
+    if (!kb) {
+        kb = await client.createKnowledgebase({ name: NAMES.kb, description: 'Customer handbook for the MCP evals.' });
+        await client.ingestKnowledgebase(idOf(kb), 'handbook.md', Buffer.from(HANDBOOK), 'handbook');
+        log(`created and filled knowledge base "${NAMES.kb}"`);
+    }
+    return idOf(kb);
+}
+
+async function ensureNoEvalFiles(client, log) {
+    const { files } = await client.listFiles({ limit: 100 });
+    for (const file of files) {
+        const name = String(file.filename ?? file.name ?? '');
+        if (name.startsWith(NAMES.filePrefix)) {
+            await client.deleteFile(file.fileId ?? file.id);
+            log(`deleted file ${name}`);
+        }
+    }
+}
+
+/**
+ * Make the tenant match the world. `client` acts in the personal space, `groupClient`
+ * (a second client of the same user) is switched into the MCP Eval group.
+ */
+export async function ensureWorld(client, groupClient, log = () => {}) {
+    const flows = await ensureFlows(client, SPACE_FLOWS.personal, log);
+    await ensureFailure(client, flows[NAMES.failing], log);
+    // Versions the save-version scenario labelled; others (autosaves) stay.
+    const { items: versions = [] } = await client.listFlowVersions(flows[NAMES.greeting], { limit: 100 });
+    for (const version of versions.filter(v => /eva/i.test(String(v.label ?? '')))) {
+        await client.deleteFlowVersion(flows[NAMES.greeting], version.versionId);
+        log(`deleted version "${version.label}"`);
+    }
+    const storeId = await ensureStore(client, log);
+    const kbId = await ensureKnowledgeBase(client, log);
+    await ensureNoEvalFiles(client, log);
+
+    const group = (await groupClient.getAvailableContexts()).find(g => g.name === NAMES.group);
+    if (!group) throw new Error(`The eval user is not a member of the "${NAMES.group}" group.`);
+    await groupClient.switchContext(group.id);
+    const groupFlows = await ensureFlows(groupClient, SPACE_FLOWS.group, message => log(`[group] ${message}`));
+    return { flows, groupFlows, storeId, kbId, groupId: group.id };
+}

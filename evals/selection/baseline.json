@@ -114,7 +114,8 @@
     "adm-telemetry": 1,
     "adm-hub-settings": 1,
     "adm-hub-allow": 1,
-    "adm-quotas": 1
+    "adm-quotas": 1,
+    "flows-clone-named": 1
   },
-  "note": "flows-version-label and flows-version-delete failed in the saved run because of a fake-tenant bug (fixed); set to their re-run result (2/2)."
+  "note": "flows-version-label and flows-version-delete failed in the saved run because of a fake-tenant bug (fixed); set to their re-run result (2/2). flows-clone-named added 2026-12-15 with its first result (3/3)."
 }

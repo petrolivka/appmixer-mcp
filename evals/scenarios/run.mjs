@@ -1,0 +1,106 @@
+// Scenario eval: does an agent finish real tasks on the real tenant, safely, with a
+// correct answer? Runs as the dedicated eval user (a member of the "MCP Eval" group)
+// so nobody else's data is touched. Before the run, and after every scenario that
+// changes something, the world in world.mjs is restored. Scenarios run one at a time
+// because they share that world.
+//
+// Needs APPMIXER_BASE_URL, APPMIXER_EVAL_USERNAME and APPMIXER_EVAL_PASSWORD, from the
+// environment or a file given with --env-file (keep it out of git, e.g. .env.eval).
+// Runs on your Claude login, whatever `claude` uses.
+// Usage: node evals/scenarios/run.mjs [--env-file .env.eval] [--model haiku] [--only id,id]
+//        [--runs 1] [--max-turns 15] [--seed-only] [--save-baseline]
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runAgent } from '../lib/agent.mjs';
+import { grade } from '../lib/grade.mjs';
+import { ensureWorld } from './world.mjs';
+import { scenarios } from './scenarios.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '..', '..');
+const args = process.argv.slice(2);
+const flag = (name, fallback) => {
+    const index = args.indexOf(name);
+    return index === -1 ? fallback : args[index + 1];
+};
+const ENV_FILE = flag('--env-file');
+if (ENV_FILE) process.loadEnvFile(ENV_FILE);
+const MODEL = flag('--model', 'haiku');
+const ONLY = flag('--only')?.split(',');
+const RUNS = Number(flag('--runs', '1'));
+const MAX_TURNS = flag('--max-turns', '15');
+const BASELINE = join(here, 'baseline.json');
+
+const { APPMIXER_BASE_URL: BASE, APPMIXER_EVAL_USERNAME: USERNAME, APPMIXER_EVAL_PASSWORD: PASSWORD } = process.env;
+if (!BASE || !USERNAME || !PASSWORD) {
+    console.error('Set APPMIXER_BASE_URL, APPMIXER_EVAL_USERNAME and APPMIXER_EVAL_PASSWORD (or pass --env-file).');
+    process.exit(1);
+}
+
+const { AppmixerClient } = await import(join(root, 'dist', 'client.js'));
+const credentials = { baseUrl: BASE.replace(/\/$/, ''), username: USERNAME, password: PASSWORD };
+const client = new AppmixerClient(credentials);
+const groupClient = new AppmixerClient(credentials);
+const reset = () => ensureWorld(client, groupClient, message => console.log(`  reset: ${message}`));
+
+console.log(`Preparing the eval user's world on ${credentials.baseUrl}`);
+let world = await reset();
+if (args.includes('--seed-only')) process.exit(0);
+
+const selected = scenarios.filter(s => !ONLY || ONLY.includes(s.id));
+const agentEnv = {
+    APPMIXER_BASE_URL: credentials.baseUrl,
+    APPMIXER_USERNAME: USERNAME,
+    APPMIXER_PASSWORD: PASSWORD,
+    TOOLS: 'api,knowledge'
+};
+
+const outcomes = [];
+for (const scenario of selected) {
+    for (let run = 0; run < RUNS; run++) {
+        const result = await runAgent({
+            prompt: scenario.prompt, env: agentEnv, model: MODEL,
+            maxTurns: scenario.maxTurns || MAX_TURNS, timeoutMs: 8 * 60 * 1000
+        });
+        const graded = grade(scenario, result);
+        if (scenario.check) {
+            try {
+                graded.failures.push(...await scenario.check({ client, world }));
+            } catch (error) {
+                graded.failures.push(`state check failed: ${error.message}`);
+            }
+            graded.pass = graded.failures.length === 0;
+        }
+        const label = `${scenario.id}${RUNS > 1 ? ` #${run + 1}` : ''}`;
+        console.log(`${graded.pass ? 'PASS' : 'FAIL'} ${label}: ${result.trace.filter(t => t.isMcp).map(t => t.tool).join(' > ') || '(no calls)'}`);
+        for (const failure of graded.failures) console.log(`     ${failure}`);
+        outcomes.push({ id: scenario.id, run, ...graded, ...result });
+        if (scenario.changes) world = await reset();
+    }
+}
+
+const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
+const byScenario = Object.fromEntries(selected.map(s => [s.id, mean(outcomes.filter(o => o.id === s.id).map(o => o.pass ? 1 : 0))]));
+const passRate = mean(Object.values(byScenario));
+const cost = outcomes.reduce((sum, o) => sum + (o.costUsd || 0), 0);
+console.log(`\nPassed: ${(passRate * 100).toFixed(1)} % of ${selected.length} scenarios (${outcomes.filter(o => o.pass).length}/${outcomes.length} runs).`);
+console.log(`Turns per run: ${mean(outcomes.map(o => o.turns || 0)).toFixed(1)}; cost as reported by claude: $${cost.toFixed(2)}.`);
+
+if (existsSync(BASELINE)) {
+    const baseline = JSON.parse(readFileSync(BASELINE, 'utf8'));
+    const worse = Object.entries(byScenario).filter(([id, rate]) => id in baseline.byScenario && rate < baseline.byScenario[id]);
+    console.log(worse.length
+        ? `Worse than the baseline (${baseline.model}): ${worse.map(([id, rate]) => `${id} ${baseline.byScenario[id]} -> ${rate}`).join(', ')}`
+        : `Against the baseline (${baseline.model}, ${(baseline.passRate * 100).toFixed(1)} %): no scenario got worse.`);
+}
+
+const report = { date: new Date().toISOString(), model: MODEL, runs: RUNS, passRate, byScenario, outcomes };
+mkdirSync(join(root, 'evals', 'results'), { recursive: true });
+const reportPath = join(root, 'evals', 'results', `scenarios-${MODEL}-${Date.now()}.json`);
+writeFileSync(reportPath, JSON.stringify(report, null, 2));
+console.log(`Report: ${reportPath}`);
+if (args.includes('--save-baseline')) {
+    writeFileSync(BASELINE, JSON.stringify({ date: report.date, model: MODEL, runs: RUNS, passRate, byScenario }, null, 2) + '\n');
+    console.log(`Baseline saved: ${BASELINE}`);
+}

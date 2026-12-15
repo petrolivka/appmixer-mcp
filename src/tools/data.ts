@@ -243,27 +243,27 @@ export function registerDataTools(server: McpServer, client: AppmixerClient): vo
             'Cloning then editing the copy is the safe way to change a flow that is in use.',
         inputSchema: {
             id: z.string().min(1).describe('The ID of the flow to copy.'),
-            prefix: z.string().optional().describe('Prefix for the copy\'s name, e.g. "Copy of ".'),
+            name: z.string().min(1).optional().describe('Name of the copy. Without it the copy is named like the original, with prefix in front.'),
+            prefix: z.string().optional().describe('Prefix for the copy\'s name, e.g. "Copy of ". Ignored when name is given.'),
             connect_accounts: z.boolean().default(false)
                 .describe('Carry the original\'s connected accounts over to the copy.'),
             version_id: z.string().min(1).optional()
                 .describe('Copy this saved version of the flow instead of its current state.')
         },
         annotations: { destructiveHint: false }
-    }, safeHandler(async ({ id, prefix, connect_accounts, version_id }) => {
+    }, safeHandler(async ({ id, name, prefix, connect_accounts, version_id }) => {
         const body: Record<string, unknown> = {};
-        if (prefix !== undefined) body.prefix = prefix;
+        // Core rejects an empty prefix.
+        if (prefix && !name) body.prefix = prefix;
         if (connect_accounts) body.connectAccounts = true;
         // The API answers with { cloneId }; report it as a flow ID so the
         // caller can use it with the flow tools without translating.
         const result = (version_id
             ? await client.cloneFlowVersion(id, version_id, body)
             : await client.cloneFlow(id, body)) as { cloneId?: string; flowId?: string };
-        return textResult({
-            flowId: result.cloneId ?? result.flowId,
-            clonedFrom: id,
-            fromVersion: version_id
-        });
+        const flowId = (result.cloneId ?? result.flowId) as string;
+        if (name) await client.renameFlow(flowId, name);
+        return textResult({ flowId, name, clonedFrom: id, fromVersion: version_id });
     }));
 
 }

@@ -144,3 +144,6 @@ apps.json
 comps.json
 accounts.json
 flows.json
+
+# Eval user credentials (evals/scenarios)
+.env.eval
