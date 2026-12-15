@@ -16,7 +16,7 @@ import { SECRET_KEY, maskSecrets } from '../secrets.js';
 export { SECRET_KEY } from '../secrets.js';
 
 const SECRET_HINT = 'Set secrets in the Backoffice (connector configuration); they never go ' +
-    'through the chat.';
+    'through the chat, so do not repeat one the user pasted.';
 
 /** Connector IDs are stored with colons; accept the dotted form the catalogue uses too. */
 export function serviceId(value: string): string {
@@ -93,7 +93,7 @@ export function registerAdminTools(server: McpServer, client: AppmixerClient): v
         title: 'Get Connector Configuration',
         description: 'Show one connector\'s tenant-wide configuration: which settings it declares, ' +
             'which are set, and what is missing or invalid. Use it when users cannot connect an ' +
-            'account of that connector. Secret values are never shown. Admin only.',
+            `account of that connector. Secret values are never shown. ${SECRET_HINT} Admin only.`,
         inputSchema: {
             service: z.string().min(1).describe('Connector ID, e.g. "appmixer:slack" or "appmixer.slack".')
         },

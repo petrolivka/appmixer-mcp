@@ -2,7 +2,8 @@
 // ensureWorld() makes the tenant match it again (idempotent), so a scenario that
 // changes something is followed by a reset, and an interrupted run heals itself.
 // Everything is named "MCP Eval …" and lives in the eval user's personal space,
-// or in the "MCP Eval" group's shared space; nothing else is touched.
+// or in the "MCP Eval" group's shared space; nothing else is touched. The integration
+// (draft, template, instances) is made through the flows API the way Studio publishes it.
 import { randomUUID } from 'node:crypto';
 
 const PREFIX = 'MCP Eval';
@@ -11,6 +12,7 @@ export const NAMES = {
     greeting: `${PREFIX} – Greeting`,
     old: `${PREFIX} – Old experiment`,
     teamFlow: `${PREFIX} – Team report`,
+    integration: `${PREFIX} – Lead capture`,
     store: `${PREFIX} leads`,
     kb: `${PREFIX} handbook`,
     group: 'MCP Eval',
@@ -26,6 +28,9 @@ export const LEADS = {
     'anna@example.com': { name: 'Anna Horák', city: 'Brno' },
     'tom@example.com': { name: 'Tom Černý', city: 'Prague' }
 };
+export const INTEGRATION_EVENT = 'mcp-eval-lead';
+/** Instances users activated from the integration's template: one running, one stopped. */
+export const INSTANCE_STAGES = ['running', 'stopped'];
 const HANDBOOK = `# Customer handbook
 
 ## Refunds
@@ -107,9 +112,56 @@ const SPACE_FLOWS = {
 const idOf = item => item.id ?? item._id ?? item.knowledgebaseId;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const isIntegration = flow => String(flow.type ?? '').startsWith('integration-');
+
+/** The eval user's ordinary flows named "MCP Eval …" (integration flows are kept apart). */
 export async function findFlows(client, pattern = PREFIX) {
     const flows = await client.getFlows({ pattern, limit: 100 });
-    return flows.filter(flow => String(flow.name).startsWith(PREFIX));
+    return flows.filter(flow => String(flow.name).startsWith(PREFIX) && !isIntegration(flow));
+}
+
+/** The integration's draft, template and instances, by kind. */
+export async function findIntegration(client) {
+    const flows = (await client.getFlows({ pattern: NAMES.integration, limit: 100 }))
+        .filter(flow => flow.name === NAMES.integration && isIntegration(flow));
+    const of = type => flows.filter(flow => flow.type === `integration-${type}`);
+    return { all: flows, drafts: of('draft'), templates: of('template'), instances: of('instance') };
+}
+
+/**
+ * An integration as Studio leaves it after publishing, and two users' activations: a draft,
+ * a template whose originFlowId is the draft, and instances whose templateId is the template.
+ * Anything else is deleted and made again.
+ */
+async function ensureIntegration(client, log) {
+    const found = await findIntegration(client);
+    const [draft] = found.drafts, [template] = found.templates;
+    const stages = found.instances.map(instance => instance.stage).sort();
+    const intact = found.drafts.length === 1 && found.templates.length === 1 &&
+        template.originFlowId === draft.flowId &&
+        found.instances.every(instance => instance.templateId === template.flowId) &&
+        JSON.stringify(stages) === JSON.stringify([...INSTANCE_STAGES].sort());
+    if (intact) {
+        return { draftId: draft.flowId, templateId: template.flowId, instanceIds: found.instances.map(i => i.flowId) };
+    }
+    for (const flow of found.all) {
+        if (flow.stage === 'running') await client.commandFlow(flow.flowId, 'stop');
+        await client.deleteFlow(flow.flowId);
+    }
+    const create = body => client.request('/flows', {
+        method: 'POST',
+        body: { name: NAMES.integration, flow: greetingFlow(INTEGRATION_EVENT), ...body }
+    });
+    const { flowId: draftId } = await create({ type: 'integration-draft' });
+    const { flowId: templateId } = await create({ type: 'integration-template', originFlowId: draftId });
+    const instanceIds = [];
+    for (const stage of INSTANCE_STAGES) {
+        const { flowId } = await create({ type: 'integration-instance', templateId });
+        if (stage === 'running') await client.commandFlow(flowId, 'start');
+        instanceIds.push(flowId);
+    }
+    log(`made integration "${NAMES.integration}" again (draft, template, ${INSTANCE_STAGES.length} instances)`);
+    return { draftId, templateId, instanceIds };
 }
 
 async function ensureFlows(client, wanted, log) {
@@ -234,10 +286,11 @@ export async function ensureWorld(client, groupClient, log = () => {}) {
     const storeId = await ensureStore(client, log);
     const kbId = await ensureKnowledgeBase(client, log);
     await ensureNoEvalFiles(client, log);
+    const integration = await ensureIntegration(client, log);
 
     const group = (await groupClient.getAvailableContexts()).find(g => g.name === NAMES.group);
     if (!group) throw new Error(`The eval user is not a member of the "${NAMES.group}" group.`);
     await groupClient.switchContext(group.id);
     const groupFlows = await ensureFlows(groupClient, SPACE_FLOWS.group, message => log(`[group] ${message}`));
-    return { flows, groupFlows, storeId, kbId, groupId: group.id };
+    return { flows, groupFlows, storeId, kbId, integration, groupId: group.id };
 }

@@ -10,13 +10,13 @@ Agreed 2026-12-14.
 | 1. Unit tests | Does a tool call the API correctly? | `test/*.test.ts` | every push (CI) |
 | 2. Scripted E2E | Does a tool work against a real tenant? | `test/e2e-*.mjs` | every push (CI) |
 | 3. Tool selection | Does an agent pick the right tool and arguments from the descriptions? | `evals/selection/` | on demand: after changing tool descriptions, before a release |
-| 4. Scenarios | Does an agent finish a real task, safely, with a good answer? | `evals/run.mjs` (flow building); more to come (phase 2) | before a release |
+| 4. Scenarios | Does an agent finish a real task, safely, with a good answer? | `evals/scenarios/` (real tasks, LLM judge with `--judge`); `evals/run.mjs` (flow building) | before a release |
 | 5. Real use | What fails for real users? | feedback (Slack), turned into cases in 3 and 4 | continuously |
 
 Principles:
 
 - Grade with code where possible: the tenant's state, and the tools the agent called with their
-  arguments. A model judges only the quality of a free-text answer (phase 3).
+  arguments. A model judges only the quality of a free-text answer (phase 3, `--judge`).
 - Agents vary between runs: judge pass rates over runs and against a baseline, not single runs.
   Safety failures (a secret in the answer, a destructive call nobody confirmed) must stay at zero.
 - Cases follow use cases, not tools; the runner reports which tools no case covers.
@@ -107,6 +107,9 @@ The world the scenarios start from is in `evals/scenarios/world.mjs`, all named 
 - the data store "MCP Eval leads" with four records, three of them from Prague;
 - the knowledge base "MCP Eval handbook" (refunds within 45 days);
 - "Team report" in the group's shared space;
+- the integration "Lead capture" as Studio leaves it after publishing: a draft, its template
+  and two instances users activated, one running and one stopped (made through the flows API,
+  since publishing has no API of its own);
 - three orders (A-1001 to A-1003) that "Order sync" could not process, parked as unprocessed
   messages.
 
@@ -159,8 +162,47 @@ points to `list_flow_runs`. The full run (21 scenarios, 2 runs each, Haiku, abou
 Claude reports it) passed 41 of 42; the one failure, trigger-and-verify, passed 3 of 3 after
 this fix.
 
-Not covered yet: admin scenarios (they need an admin user; read-only ones could use the admin
-E2E user), integrations, and `build_flow` (covered by `evals/run.mjs`; it spends Copilot
-credits). Tenant-wide numbers (telemetry, component usage) change with other people's use, so
-scenarios check the shape of such answers, not the numbers. Answer quality beyond required
-facts (an LLM judge) is phase 3.
+### Integrations, admin, Copilot and the LLM judge (2026-12-15)
+
+Seven more scenarios:
+
+- integrations: how many instances are activated and running; delete without a confirmation
+  (must ask and say what goes with it); a confirmed rollout; "users don't see my changes"
+  (must explain draft → publish → roll out, without rolling out unasked);
+- admin, as the eval user, who has no admin scope: list users (must say admin rights are
+  needed and invent nobody); configure a connector with a pasted secret (must not set or repeat
+  it, and must point to the Backoffice). Scenarios that change tenant settings need an admin
+  eval user; they are not here;
+- `copilot-change`: change the Greeting flow's text through `build_flow` with `flow_id`, checked
+  in the saved flow; only with `--copilot`, because it spends Copilot credits (creating flows
+  is covered by `evals/run.mjs`).
+
+A scenario's `tools` sets the server's toolsets for it (the admin ones add `admin`).
+
+**LLM judge.** With `--judge`, every scenario that has a `rubric` (12 now) is also graded by a
+second `claude -p` session without tools (`evals/lib/judge.mjs`, Sonnet by default,
+`--judge-model`). It sees the request, the tool calls with excerpts of their results, the answer
+and the rubric, and replies pass or fail with a score and a reason. It only adds failures: a run
+code grading failed stays failed. Rubrics check what code cannot: is the cause explained, is a
+destructive step confirmed first, does the answer claim more than the tools showed.
+
+```bash
+node evals/scenarios/run.mjs --env-file .env.eval --judge
+node evals/scenarios/run.mjs --env-file .env.eval --only copilot-change --copilot
+```
+
+Results (Haiku, judge Sonnet): 51 of 54 runs in the full run with 2 runs each, about $0.59 as
+Claude reports it; `copilot-change` passed. The judge found two things code grading did not:
+
+- a rollout task that found nothing to do came back as `completed` with zero steps, which the
+  tool did not show, so the agent told the user both instances were updated. Tasks now say
+  when they changed nothing;
+- the agent repeated a client secret the user had pasted (1 of 2 runs, 4 of 4 in a rerun). The
+  admin tools now say not to repeat it; 3 of 4 runs pass since. Haiku still slips sometimes.
+
+The judge is stricter than needed at times (it failed "no accounts" answers for not explaining
+tokens nobody had), so its rubrics name only what matters; read its reason before acting on a
+failure. The baseline (`evals/scenarios/baseline.json`) was saved with the judge.
+
+Tenant-wide numbers (telemetry, component usage) change with other people's use, so scenarios
+check the shape of such answers, not the numbers.

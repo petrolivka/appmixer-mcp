@@ -8,12 +8,16 @@
 // environment or a file given with --env-file (keep it out of git, e.g. .env.eval).
 // Runs on your Claude login, whatever `claude` uses.
 // Usage: node evals/scenarios/run.mjs [--env-file .env.eval] [--model haiku] [--only id,id]
-//        [--runs 1] [--max-turns 15] [--seed-only] [--save-baseline]
+//        [--runs 1] [--max-turns 15] [--judge] [--judge-model sonnet] [--copilot]
+//        [--seed-only] [--save-baseline]
+// --judge also grades answers against each scenario's rubric with an LLM judge (phase 3).
+// --copilot includes scenarios that call build_flow, which spend the tenant's Copilot credits.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runAgent } from '../lib/agent.mjs';
 import { grade } from '../lib/grade.mjs';
+import { judge } from '../lib/judge.mjs';
 import { ensureWorld } from './world.mjs';
 import { scenarios } from './scenarios.mjs';
 
@@ -30,6 +34,9 @@ const MODEL = flag('--model', 'haiku');
 const ONLY = flag('--only')?.split(',');
 const RUNS = Number(flag('--runs', '1'));
 const MAX_TURNS = flag('--max-turns', '15');
+const JUDGE = args.includes('--judge');
+const JUDGE_MODEL = flag('--judge-model', 'sonnet');
+const COPILOT = args.includes('--copilot');
 const BASELINE = join(here, 'baseline.json');
 
 const { APPMIXER_BASE_URL: BASE, APPMIXER_EVAL_USERNAME: USERNAME, APPMIXER_EVAL_PASSWORD: PASSWORD } = process.env;
@@ -48,7 +55,7 @@ console.log(`Preparing the eval user's world on ${credentials.baseUrl}`);
 let world = await reset();
 if (args.includes('--seed-only')) process.exit(0);
 
-const selected = scenarios.filter(s => !ONLY || ONLY.includes(s.id));
+const selected = scenarios.filter(s => ONLY ? ONLY.includes(s.id) : COPILOT || !s.copilot);
 const agentEnv = {
     APPMIXER_BASE_URL: credentials.baseUrl,
     APPMIXER_USERNAME: USERNAME,
@@ -60,8 +67,11 @@ const outcomes = [];
 for (const scenario of selected) {
     for (let run = 0; run < RUNS; run++) {
         const result = await runAgent({
-            prompt: scenario.prompt, env: agentEnv, model: MODEL,
-            maxTurns: scenario.maxTurns || MAX_TURNS, timeoutMs: 8 * 60 * 1000
+            prompt: scenario.prompt,
+            env: scenario.tools ? { ...agentEnv, TOOLS: scenario.tools } : agentEnv,
+            model: MODEL,
+            maxTurns: scenario.maxTurns || MAX_TURNS,
+            timeoutMs: (scenario.copilot ? 15 : 8) * 60 * 1000
         });
         const graded = grade(scenario, result);
         if (scenario.check) {
@@ -70,6 +80,12 @@ for (const scenario of selected) {
             } catch (error) {
                 graded.failures.push(`state check failed: ${error.message}`);
             }
+            graded.pass = graded.failures.length === 0;
+        }
+        if (JUDGE && scenario.rubric) {
+            graded.judge = await judge({ prompt: scenario.prompt, rubric: scenario.rubric, run: result, model: JUDGE_MODEL });
+            if (graded.judge.error) console.log(`     (${graded.judge.error})`);
+            else if (!graded.judge.pass) graded.failures.push(`judge (${graded.judge.score}/5): ${graded.judge.reason}`);
             graded.pass = graded.failures.length === 0;
         }
         const label = `${scenario.id}${RUNS > 1 ? ` #${run + 1}` : ''}`;
@@ -83,7 +99,7 @@ for (const scenario of selected) {
 const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
 const byScenario = Object.fromEntries(selected.map(s => [s.id, mean(outcomes.filter(o => o.id === s.id).map(o => o.pass ? 1 : 0))]));
 const passRate = mean(Object.values(byScenario));
-const cost = outcomes.reduce((sum, o) => sum + (o.costUsd || 0), 0);
+const cost = outcomes.reduce((sum, o) => sum + (o.costUsd || 0) + (o.judge?.costUsd || 0), 0);
 console.log(`\nPassed: ${(passRate * 100).toFixed(1)} % of ${selected.length} scenarios (${outcomes.filter(o => o.pass).length}/${outcomes.length} runs).`);
 console.log(`Turns per run: ${mean(outcomes.map(o => o.turns || 0)).toFixed(1)}; cost as reported by claude: $${cost.toFixed(2)}.`);
 
@@ -95,12 +111,12 @@ if (existsSync(BASELINE)) {
         : `Against the baseline (${baseline.model}, ${(baseline.passRate * 100).toFixed(1)} %): no scenario got worse.`);
 }
 
-const report = { date: new Date().toISOString(), model: MODEL, runs: RUNS, passRate, byScenario, outcomes };
+const report = { date: new Date().toISOString(), model: MODEL, runs: RUNS, judge: JUDGE ? JUDGE_MODEL : undefined, passRate, byScenario, outcomes };
 mkdirSync(join(root, 'evals', 'results'), { recursive: true });
 const reportPath = join(root, 'evals', 'results', `scenarios-${MODEL}-${Date.now()}.json`);
 writeFileSync(reportPath, JSON.stringify(report, null, 2));
 console.log(`Report: ${reportPath}`);
 if (args.includes('--save-baseline')) {
-    writeFileSync(BASELINE, JSON.stringify({ date: report.date, model: MODEL, runs: RUNS, passRate, byScenario }, null, 2) + '\n');
+    writeFileSync(BASELINE, JSON.stringify({ date: report.date, model: MODEL, runs: RUNS, judge: report.judge, passRate, byScenario }, null, 2) + '\n');
     console.log(`Baseline saved: ${BASELINE}`);
 }

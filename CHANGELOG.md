@@ -97,6 +97,11 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
   `list_flow_runs`. It used to pass on the plugin's request ID, which agents
   took for the run's correlation ID and found no logs for (found by the
   scenario eval).
+- Integration tasks (`update_integration_instances`, `delete_integration`,
+  `get_integration_task`) say when a finished task had no steps and changed
+  nothing; agents used to report a rollout to every instance (found by the
+  scenario eval's LLM judge).
+- Admin tools tell the agent not to repeat a secret the user pasted.
 - Large results stay whole: `list_apps` pages and searches, `get_acl` prints
   one line per rule with filters, telemetry and quota lists are summarized.
 - Copilot is called under `/system-plugins`, where core serves it, and its
@@ -106,11 +111,12 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 
 ### Testing
 
-- 179 unit tests.
+- 180 unit tests.
 - Tool-selection eval (`evals/selection/`, `docs/evals.md`): 112 prompts covering
   all 102 tools, run with `claude -p` against a fake tenant.
-- Scenario eval (`evals/scenarios/`): 21 real tasks, 7 of them multi-step, on the dev tenant as a
-  dedicated eval user, graded on tool calls, the answer and the tenant's state.
+- Scenario eval (`evals/scenarios/`): 28 real tasks on the dev tenant as a dedicated eval user
+  (flows, data, knowledge, integrations, admin refusals, one Copilot change), graded on tool calls,
+  the answer and the tenant's state, and with `--judge` by an LLM judge against a rubric.
 - Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
   `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and
   `e2e-admin` (as an admin user; also checks that a regular user is refused).

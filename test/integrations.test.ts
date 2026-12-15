@@ -69,6 +69,18 @@ describe('integration tools', () => {
         expect(result).toMatchObject({ ticket: 'tk', status: 'completed', progress: '3/3' });
     });
 
+    it('says when a finished task changed nothing', async () => {
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ ticket: 'tk' }))
+            .mockResolvedValueOnce(jsonResponse({ status: 'completed', stepsTotal: 0 }));
+        const client = await connectedClient();
+
+        const result = json(await client.callTool({ name: 'update_integration_instances', arguments: { flow_id: 'd1' } }));
+
+        expect(result).toMatchObject({ status: 'completed', progress: '0/0' });
+        expect(result.note).toMatch(/no instance was updated/);
+    });
+
     it('delete_integration hands back the ticket when told not to wait', async () => {
         fetchMock
             .mockResolvedValueOnce(jsonResponse({ ticket: 'tk' }))

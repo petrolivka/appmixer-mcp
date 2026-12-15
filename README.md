@@ -369,8 +369,10 @@ default). The strategy, coverage and how to read the results are in
 
 `evals/scenarios/` runs real tasks on the dev tenant as a dedicated eval user
 (diagnose a failing flow, test a flow, change a data store, ask a knowledge
-base, …) and checks the tenant's state afterwards. It needs the eval user's
-credentials in `.env.eval` (`npm run eval:scenarios`).
+base, roll out an integration, …) and checks the tenant's state afterwards.
+`--judge` adds an LLM judge that grades each answer against the scenario's
+rubric; `--copilot` adds the scenarios that spend Copilot credits. It needs the
+eval user's credentials in `.env.eval` (`npm run eval:scenarios`).
 
 ### Releasing
 
