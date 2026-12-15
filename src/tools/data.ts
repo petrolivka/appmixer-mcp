@@ -88,9 +88,10 @@ export function registerDataTools(server: McpServer, client: AppmixerClient): vo
 
     server.registerTool('set_store_record', {
         title: 'Set Data Store Record',
-        description: 'Create or overwrite one record of a data store. `value` is stored as it is, ' +
-            'so wrap a scalar in an object, e.g. {"value": "text"}. Useful for seeding data a ' +
-            'flow will read, or correcting a record a flow wrote.',
+        description: 'Create or overwrite one record of a data store. `value` is stored as it is ' +
+            'and replaces the whole old value, so to change one field pass the record\'s other ' +
+            'fields too; wrap a scalar in an object, e.g. {"value": "text"}. Useful for seeding ' +
+            'data a flow will read, or correcting a record a flow wrote.',
         inputSchema: {
             store_id: z.string().min(1).describe('The ID of the store.'),
             key: z.string().min(1).describe('Record key; an existing key is overwritten.'),
@@ -98,7 +99,22 @@ export function registerDataTools(server: McpServer, client: AppmixerClient): vo
         },
         annotations: { destructiveHint: false, idempotentHint: true }
     }, safeHandler(async ({ store_id, key, value }) => {
-        return textResult(await client.setStoreRecord(store_id, key, value));
+        try {
+            return textResult(await client.setStoreRecord(store_id, key, value));
+        } catch (error) {
+            // Core's write only creates, and its update takes no object values: an existing
+            // record is replaced by deleting it and writing it again, restored on failure.
+            const existing = await client.getStoreRecord(store_id, key).catch(() => null);
+            if (!existing?.value || existing.key !== key) throw error;
+            await client.deleteStoreRecord(store_id, key);
+            try {
+                const written = await client.setStoreRecord(store_id, key, value);
+                return textResult({ ...written, replaced: true });
+            } catch (writeError) {
+                await client.setStoreRecord(store_id, key, existing.value).catch(() => undefined);
+                throw writeError;
+            }
+        }
     }));
 
     server.registerTool('delete_store_record', {

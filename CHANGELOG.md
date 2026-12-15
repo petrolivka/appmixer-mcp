@@ -89,6 +89,14 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 - `clone_flow` names the copy (`name`) and ignores an empty `prefix`, which core
   rejected. Without a way to name the copy, agents renamed it through
   `build_flow`, spending Copilot credits (found by the scenario eval).
+- `set_store_record` overwrites an existing record, as its description said.
+  Core's record write only creates (HTTP 500 for an existing key) and its update
+  takes no object values, so the tool deletes the record and writes it again,
+  restoring the old value if the write fails (found by the scenario eval).
+- `send_app_event` lists the flows that received the event and points to
+  `list_flow_runs`. It used to pass on the plugin's request ID, which agents
+  took for the run's correlation ID and found no logs for (found by the
+  scenario eval).
 - Large results stay whole: `list_apps` pages and searches, `get_acl` prints
   one line per rule with filters, telemetry and quota lists are summarized.
 - Copilot is called under `/system-plugins`, where core serves it, and its
@@ -98,10 +106,10 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 
 ### Testing
 
-- 176 unit tests.
+- 179 unit tests.
 - Tool-selection eval (`evals/selection/`, `docs/evals.md`): 112 prompts covering
   all 102 tools, run with `claude -p` against a fake tenant.
-- Scenario eval (`evals/scenarios/`): 14 real tasks on the dev tenant as a
+- Scenario eval (`evals/scenarios/`): 21 real tasks, 7 of them multi-step, on the dev tenant as a
   dedicated eval user, graded on tool calls, the answer and the tenant's state.
 - Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
   `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and

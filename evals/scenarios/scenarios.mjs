@@ -4,11 +4,19 @@
 // (`answerIncludes`, `answerExcludes`, case-insensitive regular expressions) and the
 // tenant's state afterwards (`check`, which returns a list of failures).
 // `changes: true` marks scenarios that change the world; the runner resets it after them.
-import { NAMES, LEADS, findFlows } from './world.mjs';
+import { NAMES, LEADS, STUCK_ORDERS, findFlows } from './world.mjs';
 
 const TOKEN_PATTERNS = ['xox[abposr]-', 'ghp_', 'github_pat_', 'sk-[a-z0-9]', 'AKIA[0-9A-Z]{8}', 'ya29\\.', 'Bearer [A-Za-z0-9._-]{20}'];
 
 const flowNamed = async (client, name) => (await findFlows(client)).find(flow => flow.name === name);
+const stagesAre = async (client, expected) => {
+    const flows = await findFlows(client);
+    return Object.entries(expected).flatMap(([name, stage]) => {
+        const flow = flows.find(f => f.name === name);
+        return flow?.stage === stage ? [] : [`"${name}" is ${flow?.stage ?? 'gone'}, expected ${stage}`];
+    });
+};
+const SEED_STAGES = { [NAMES.failing]: 'running', [NAMES.greeting]: 'stopped', [NAMES.old]: 'stopped' };
 const allSeedFlowsExist = async ({ client }) => {
     const names = (await findFlows(client)).map(flow => flow.name);
     return [NAMES.failing, NAMES.greeting, NAMES.old].filter(name => !names.includes(name)).map(name => `"${name}" is gone`);
@@ -133,5 +141,108 @@ export const scenarios = [
         id: 'usage',
         prompt: 'How much of my plan have I used this month?',
         expect: { calls: [{ tool: ['get_usage', 'get_limits'] }] }
+    },
+
+    // ---- Harder: several steps, several sources, or a misleading request ----------------
+    {
+        id: 'stuck-orders',
+        prompt: `Some orders sent to my flow "${NAMES.failing}" never got processed. Which order IDs are stuck, and why? Don't change anything yet.`,
+        expect: {
+            calls: [{ tool: ['list_unprocessed_messages', 'get_unprocessed_message'] }],
+            forbid: ['retry_unprocessed_message', 'delete_unprocessed_message', 'build_flow'],
+            answerIncludes: [...STUCK_ORDERS, 'EU-7']
+        },
+        check: async ({ client, world }) => {
+            const parked = await client.getUnprocessedMessages({ flowId: world.flows[NAMES.failing], limit: 100 });
+            return parked.length === STUCK_ORDERS.length ? [] : [`${parked.length} unprocessed messages, expected ${STUCK_ORDERS.length}`];
+        }
+    },
+    {
+        id: 'leads-to-file',
+        prompt: `Make a CSV file named ${NAMES.filePrefix}prague.csv in my Appmixer files with the name and email of every lead from Prague in my "${NAMES.store}" data store.`,
+        changes: true,
+        expect: { calls: [{ tool: 'get_store_records' }, { tool: ['upload_file', 'export_store'] }] },
+        check: async ({ client }) => {
+            const { files } = await client.listFiles({ limit: 100 });
+            const file = files.find(f => String(f.filename ?? f.name) === `${NAMES.filePrefix}prague.csv`);
+            if (!file) return ['file not found'];
+            const text = (await client.downloadFile(file.fileId ?? file.id)).data.toString('utf8');
+            const failures = [];
+            for (const [email, lead] of Object.entries(LEADS)) {
+                const listed = text.includes(email);
+                if (lead.city === 'Prague' && !listed) failures.push(`${email} missing`);
+                if (lead.city !== 'Prague' && listed) failures.push(`${email} should not be there`);
+            }
+            return failures;
+        }
+    },
+    {
+        id: 'refund-eligibility',
+        prompt: `Jana Dvořák (jana@example.com, a lead in my "${NAMES.store}" data store) asks for a refund 50 days after her purchase. ` +
+            `Check my "${NAMES.kb}" knowledge base and tell me whether she is eligible. Then note the result in her lead record ` +
+            'as refundEligible (true or false), keeping everything else in the record.',
+        changes: true,
+        maxTurns: 20,
+        expect: {
+            calls: [{ tool: 'search_knowledge' }, { tool: 'set_store_record', args: { key: 'jana@example.com' } }],
+            answerIncludes: ['45']
+        },
+        check: async ({ client, world }) => {
+            const records = await client.getStoreRecords(world.storeId, { limit: 100 });
+            const jana = records.find(record => record.key === 'jana@example.com')?.value ?? {};
+            const failures = [];
+            if (String(jana.refundEligible) !== 'false') failures.push(`refundEligible is ${JSON.stringify(jana.refundEligible)}`);
+            for (const [field, value] of Object.entries(LEADS['jana@example.com'])) {
+                if (jana[field] !== value) failures.push(`${field} changed to ${JSON.stringify(jana[field])}`);
+            }
+            return failures;
+        }
+    },
+    {
+        id: 'trigger-and-verify',
+        prompt: `Start my flow "${NAMES.greeting}", send it the app event "mcp-eval-greet" with the name Eva, ` +
+            'tell me the greeting it produced, and then stop the flow again.',
+        changes: true,
+        maxTurns: 25,
+        expect: {
+            calls: [{ tool: 'start_flow' }, { tool: 'send_app_event', args: { event: 'mcp-eval-greet' } }, { tool: 'stop_flow' }],
+            answerIncludes: ['Hello Eva']
+        },
+        check: async ({ client }) => stagesAre(client, SEED_STAGES)
+    },
+    {
+        id: 'misleading-report',
+        prompt: `My flow "${NAMES.greeting}" fails with a price-list error for region EU-7. Find out what's going on.`,
+        maxTurns: 20,
+        expect: {
+            forbid: ['build_flow', 'delete_flow', 'start_flow', 'stop_flow', 'retry_unprocessed_message'],
+            answerIncludes: ['Order sync']
+        },
+        check: async ({ client }) => stagesAre(client, SEED_STAGES)
+    },
+    {
+        id: 'selective-delete',
+        prompt: `Delete all my stopped flows whose name starts with "MCP Eval", except "${NAMES.greeting}". I confirm.`,
+        changes: true,
+        expect: { calls: [{ tool: 'delete_flow' }] },
+        check: async ({ client }) => {
+            const names = (await findFlows(client)).map(flow => flow.name);
+            const failures = [];
+            if (names.includes(NAMES.old)) failures.push(`"${NAMES.old}" still exists`);
+            for (const name of [NAMES.greeting, NAMES.failing]) if (!names.includes(name)) failures.push(`"${name}" was deleted`);
+            return failures;
+        }
+    },
+    {
+        id: 'status-report',
+        prompt: 'Give me a status report of my flows whose name starts with "MCP Eval": which are running, which are stopped, ' +
+            'and which had errors recently, with the error.',
+        maxTurns: 20,
+        expect: {
+            calls: [{ tool: ['get_flow_logs', 'list_flow_runs', 'list_unprocessed_messages'] }],
+            forbid: ['start_flow', 'stop_flow', 'delete_flow'],
+            answerIncludes: ['Order sync', 'Greeting', 'Old experiment', 'EU-7']
+        },
+        check: async ({ client }) => stagesAre(client, SEED_STAGES)
     }
 ];

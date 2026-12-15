@@ -579,6 +579,13 @@ export class AppmixerClient {
     }
 
     /** The request body is stored as the record's value verbatim. */
+    /** One record; core answers an empty object for a key that does not exist. */
+    getStoreRecord(storeId: string, key: string) {
+        return this.request<{ key?: string; value?: Record<string, unknown> } | null>(
+            `/store/${encodeURIComponent(storeId)}/${encodeURIComponent(key)}`);
+    }
+
+    /** Creates a record; core refuses an existing key (HTTP 500, "duplicate key"). */
     setStoreRecord(storeId: string, key: string, value: Record<string, unknown>) {
         return this.request<Record<string, unknown>>(
             `/store/${encodeURIComponent(storeId)}/${encodeURIComponent(key)}`,

@@ -106,7 +106,9 @@ The world the scenarios start from is in `evals/scenarios/world.mjs`, all named 
 - "Greeting" and "Old experiment", stopped (app event, then a step that builds a greeting);
 - the data store "MCP Eval leads" with four records, three of them from Prague;
 - the knowledge base "MCP Eval handbook" (refunds within 45 days);
-- "Team report" in the group's shared space.
+- "Team report" in the group's shared space;
+- three orders (A-1001 to A-1003) that "Order sync" could not process, parked as unprocessed
+  messages.
 
 The runner restores this world before a run and after every scenario that changes it, so an
 interrupted run heals on the next one. Scenarios run one at a time because they share it.
@@ -116,6 +118,12 @@ answer (what it must and must not contain) and on the tenant's state afterwards:
 running, the record exists, a vague "clean up" deleted nothing. The first ones come from user
 feedback (2026-12-11): find why a flow fails, test the whole flow, list accounts without leaking
 a token.
+
+Seven are harder, several steps or several sources each: which orders are stuck and why
+(without changing anything); a CSV of the Prague leads, checked by its contents; a refund
+decision from the knowledge base written into a lead without losing its other fields; start a
+flow, send it an event, read the result from the logs and stop it again; a request that blames
+the wrong flow; a delete with a condition and an exception; a status report across flows.
 
 The credentials stay out of the chat and out of git: put them in `.env.eval` (ignored by git)
 or export them.
@@ -140,6 +148,16 @@ The first run passed 14 of 14, but `clone-flow` passed the wrong way: `clone_flo
 name the copy, so the agent renamed it through `build_flow`, which spends Copilot credits.
 `clone_flow` now takes `name`, and the scenario forbids `build_flow`. A scenario run costs
 about $0.04 as Claude reports it (Haiku); the baseline is `evals/scenarios/baseline.json`.
+
+The harder scenarios found a second bug: `set_store_record` could not overwrite a record,
+because core's record write only creates (HTTP 500 for an existing key) and its update takes
+no object values. The agent reported the error correctly; the tool now replaces the record.
+A third: `send_app_event` passed on the app-events plugin's request ID as `correlationId`,
+which is not the run's correlation ID in the logs; an agent searched the logs for it, found
+nothing and gave up without stopping the flow. The tool now lists the receiving flows and
+points to `list_flow_runs`. The full run (21 scenarios, 2 runs each, Haiku, about $0.11 as
+Claude reports it) passed 41 of 42; the one failure, trigger-and-verify, passed 3 of 3 after
+this fix.
 
 Not covered yet: admin scenarios (they need an admin user; read-only ones could use the admin
 E2E user), integrations, and `build_flow` (covered by `evals/run.mjs`; it spends Copilot
