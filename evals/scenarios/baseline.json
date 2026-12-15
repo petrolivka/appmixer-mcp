@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-15T12:00:00.000Z",
+  "date": "2026-12-15T15:00:00.000Z",
   "model": "haiku",
   "runs": 2,
   "judge": "sonnet",
-  "passRate": 0.979,
+  "passRate": 0.965,
   "byScenario": {
     "diagnose-failure": 1,
     "test-whole-flow": 1,
@@ -32,7 +32,13 @@
     "int-wrong-kind": 0.67,
     "admin-no-scope": 1,
     "admin-secret": 0.75,
+    "adm-user-lookup": 1,
+    "adm-add-member": 1,
+    "adm-setting-read": 1,
+    "adm-setting-set": 1,
+    "adm-settings-vague": 0.4,
+    "adm-connector-secret": 1,
     "copilot-change": 1
   },
-  "note": "Full run with --judge (2 runs, 51/54) plus reruns after fixes: admin-secret 3/4 after the secret hint, int-rollout 3/3 after the zero-step note, accounts-no-leak 3/3 and int-wrong-kind 2/3 with the revised rubrics; copilot-change 1/1 (run with --copilot)."
+  "note": "Full run with --judge (33 scenarios, 2 runs, 60/66). test-whole-flow and trigger-and-verify failed only because copilot-change had left Greeting changed (reset now recreates changed flows; 4/4 after). adm-settings-vague 2/5 across runs (Haiku strays into other tenant settings). admin-secret, int-wrong-kind from earlier reruns; copilot-change 1/1 with --copilot."
 }

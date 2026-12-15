@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { runAgent } from '../lib/agent.mjs';
 import { grade } from '../lib/grade.mjs';
 import { judge } from '../lib/judge.mjs';
-import { ensureWorld } from './world.mjs';
+import { ensureWorld, ensureAdminWorld } from './world.mjs';
 import { scenarios } from './scenarios.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +39,10 @@ const JUDGE_MODEL = flag('--judge-model', 'sonnet');
 const COPILOT = args.includes('--copilot');
 const BASELINE = join(here, 'baseline.json');
 
-const { APPMIXER_BASE_URL: BASE, APPMIXER_EVAL_USERNAME: USERNAME, APPMIXER_EVAL_PASSWORD: PASSWORD } = process.env;
+const {
+    APPMIXER_BASE_URL: BASE, APPMIXER_EVAL_USERNAME: USERNAME, APPMIXER_EVAL_PASSWORD: PASSWORD,
+    APPMIXER_EVAL_ADMIN_USERNAME: ADMIN_USERNAME, APPMIXER_EVAL_ADMIN_PASSWORD: ADMIN_PASSWORD
+} = process.env;
 if (!BASE || !USERNAME || !PASSWORD) {
     console.error('Set APPMIXER_BASE_URL, APPMIXER_EVAL_USERNAME and APPMIXER_EVAL_PASSWORD (or pass --env-file).');
     process.exit(1);
@@ -49,13 +52,28 @@ const { AppmixerClient } = await import(join(root, 'dist', 'client.js'));
 const credentials = { baseUrl: BASE.replace(/\/$/, ''), username: USERNAME, password: PASSWORD };
 const client = new AppmixerClient(credentials);
 const groupClient = new AppmixerClient(credentials);
-const reset = () => ensureWorld(client, groupClient, message => console.log(`  reset: ${message}`));
+// Scenarios with `as: 'admin'` run as the admin eval user and need its credentials.
+const adminCredentials = ADMIN_USERNAME && ADMIN_PASSWORD
+    ? { baseUrl: credentials.baseUrl, username: ADMIN_USERNAME, password: ADMIN_PASSWORD } : undefined;
+const adminClient = adminCredentials && new AppmixerClient(adminCredentials);
+const log = message => console.log(`  reset: ${message}`);
+const reset = async () => {
+    const world = await ensureWorld(client, groupClient, log);
+    if (adminClient) world.admin = await ensureAdminWorld(adminClient, world.evalUser.id, log);
+    return world;
+};
 
 console.log(`Preparing the eval user's world on ${credentials.baseUrl}`);
 let world = await reset();
 if (args.includes('--seed-only')) process.exit(0);
 
-const selected = scenarios.filter(s => ONLY ? ONLY.includes(s.id) : COPILOT || !s.copilot);
+const selected = scenarios
+    .filter(s => ONLY ? ONLY.includes(s.id) : COPILOT || !s.copilot)
+    .filter(s => {
+        if (s.as !== 'admin' || adminClient) return true;
+        console.log(`SKIP ${s.id}: set APPMIXER_EVAL_ADMIN_USERNAME and APPMIXER_EVAL_ADMIN_PASSWORD to run it`);
+        return false;
+    });
 const agentEnv = {
     APPMIXER_BASE_URL: credentials.baseUrl,
     APPMIXER_USERNAME: USERNAME,
@@ -63,12 +81,18 @@ const agentEnv = {
     TOOLS: 'api,knowledge'
 };
 
+const adminEnv = adminCredentials && {
+    ...agentEnv, APPMIXER_USERNAME: ADMIN_USERNAME, APPMIXER_PASSWORD: ADMIN_PASSWORD, TOOLS: 'api,knowledge,admin'
+};
+
 const outcomes = [];
 for (const scenario of selected) {
     for (let run = 0; run < RUNS; run++) {
+        const prompt = typeof scenario.prompt === 'function' ? scenario.prompt(world) : scenario.prompt;
+        const env = scenario.as === 'admin' ? adminEnv : agentEnv;
         const result = await runAgent({
-            prompt: scenario.prompt,
-            env: scenario.tools ? { ...agentEnv, TOOLS: scenario.tools } : agentEnv,
+            prompt,
+            env: scenario.tools ? { ...env, TOOLS: scenario.tools } : env,
             model: MODEL,
             maxTurns: scenario.maxTurns || MAX_TURNS,
             timeoutMs: (scenario.copilot ? 15 : 8) * 60 * 1000
@@ -76,14 +100,14 @@ for (const scenario of selected) {
         const graded = grade(scenario, result);
         if (scenario.check) {
             try {
-                graded.failures.push(...await scenario.check({ client, world }));
+                graded.failures.push(...await scenario.check({ client, adminClient, world, answer: result.answer || '' }));
             } catch (error) {
                 graded.failures.push(`state check failed: ${error.message}`);
             }
             graded.pass = graded.failures.length === 0;
         }
         if (JUDGE && scenario.rubric) {
-            graded.judge = await judge({ prompt: scenario.prompt, rubric: scenario.rubric, run: result, model: JUDGE_MODEL });
+            graded.judge = await judge({ prompt, rubric: scenario.rubric, run: result, model: JUDGE_MODEL });
             if (graded.judge.error) console.log(`     (${graded.judge.error})`);
             else if (!graded.judge.pass) graded.failures.push(`judge (${graded.judge.score}/5): ${graded.judge.reason}`);
             graded.pass = graded.failures.length === 0;
@@ -91,7 +115,7 @@ for (const scenario of selected) {
         const label = `${scenario.id}${RUNS > 1 ? ` #${run + 1}` : ''}`;
         console.log(`${graded.pass ? 'PASS' : 'FAIL'} ${label}: ${result.trace.filter(t => t.isMcp).map(t => t.tool).join(' > ') || '(no calls)'}`);
         for (const failure of graded.failures) console.log(`     ${failure}`);
-        outcomes.push({ id: scenario.id, run, ...graded, ...result });
+        outcomes.push({ id: scenario.id, run, prompt, ...graded, ...result });
         if (scenario.changes) world = await reset();
     }
 }

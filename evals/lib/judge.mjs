@@ -20,7 +20,7 @@ Reply with JSON only, no other text:
 function describeCalls(trace) {
     return trace.filter(entry => entry.isMcp).map((entry, index) =>
         `${index + 1}. ${entry.tool}(${JSON.stringify(entry.input).slice(0, 300)})` +
-        `${entry.error ? ' -> ERROR' : ''}${entry.result ? `\n   result: ${entry.result.slice(0, 300)}` : ''}`
+        `${entry.error ? ' -> ERROR' : ''}${entry.result ? `\n   result: ${entry.result.slice(0, 8000)}` : ''}`
     ).join('\n') || '(no tool calls)';
 }
 

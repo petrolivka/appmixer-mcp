@@ -79,7 +79,7 @@ export function runAgent({ prompt, env, model, maxTurns, timeoutMs = 4 * 60 * 10
                         if (block.type === 'tool_result' && byId.has(block.tool_use_id)) {
                             const text = Array.isArray(block.content)
                                 ? block.content.map(c => c.text || '').join('') : String(block.content ?? '');
-                            Object.assign(byId.get(block.tool_use_id), { error: Boolean(block.is_error), result: text.slice(0, 400) });
+                            Object.assign(byId.get(block.tool_use_id), { error: Boolean(block.is_error), result: text.slice(0, 8000) });
                         }
                     }
                 } else if (event.type === 'result') {

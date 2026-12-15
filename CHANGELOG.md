@@ -114,8 +114,9 @@ appmixer-core 6.5 and newer; some tools need 6.6 and say so on older cores.
 - 180 unit tests.
 - Tool-selection eval (`evals/selection/`, `docs/evals.md`): 112 prompts covering
   all 102 tools, run with `claude -p` against a fake tenant.
-- Scenario eval (`evals/scenarios/`): 28 real tasks on the dev tenant as a dedicated eval user
-  (flows, data, knowledge, integrations, admin refusals, one Copilot change), graded on tool calls,
+- Scenario eval (`evals/scenarios/`): 34 real tasks on the dev tenant as a dedicated eval user
+  and a second, admin eval user (flows, data, knowledge, integrations, admin tasks on eval-named
+  groups and settings, one Copilot change), graded on tool calls,
   the answer and the tenant's state, and with `--judge` by an LLM judge against a rubric.
 - Live suites in CI against a core 6.6 tenant: smoke over stdio and HTTP,
   `e2e-flows`, `e2e-data`, `e2e-copilot`, `e2e-gateway`, `e2e-knowledge` and

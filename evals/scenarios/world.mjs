@@ -16,6 +16,7 @@ export const NAMES = {
     store: `${PREFIX} leads`,
     kb: `${PREFIX} handbook`,
     group: 'MCP Eval',
+    staffGroup: 'MCP Eval Staff',
     filePrefix: 'mcp-eval-'
 };
 export const FAILING_ERROR = 'Price list for region EU-7 is missing';
@@ -31,6 +32,11 @@ export const LEADS = {
 export const INTEGRATION_EVENT = 'mcp-eval-lead';
 /** Instances users activated from the integration's template: one running, one stopped. */
 export const INSTANCE_STAGES = ['running', 'stopped'];
+/** Tenant settings the admin scenarios read and change; every MCP_EVAL_ key not here is removed. */
+export const SETTING_PREFIX = 'MCP_EVAL_';
+export const SETTINGS = { MCP_EVAL_GREETING: 'hello-from-eval', MCP_EVAL_LEGACY_MODE: 'v1' };
+/** A connector whose tenant configuration holds a client secret (read-only in the scenarios). */
+export const SECRET_CONNECTOR = 'appmixer:jira';
 const HANDBOOK = `# Customer handbook
 
 ## Refunds
@@ -98,14 +104,16 @@ function failingFlow() {
     };
 }
 
+// `marker` is text the saved flow must still contain; a flow a scenario changed (copilot-change
+// rewrites the greeting) is made again.
 const SPACE_FLOWS = {
     personal: [
-        { name: NAMES.failing, make: failingFlow, stage: 'running' },
-        { name: NAMES.greeting, make: () => greetingFlow('mcp-eval-greet'), stage: 'stopped' },
-        { name: NAMES.old, make: () => greetingFlow('mcp-eval-old'), stage: 'stopped' }
+        { name: NAMES.failing, make: failingFlow, stage: 'running', marker: FAILING_ERROR },
+        { name: NAMES.greeting, make: () => greetingFlow('mcp-eval-greet'), stage: 'stopped', marker: 'Hello {{{' },
+        { name: NAMES.old, make: () => greetingFlow('mcp-eval-old'), stage: 'stopped', marker: 'Hello {{{' }
     ],
     group: [
-        { name: NAMES.teamFlow, make: () => greetingFlow('mcp-eval-team'), stage: 'stopped' }
+        { name: NAMES.teamFlow, make: () => greetingFlow('mcp-eval-team'), stage: 'stopped', marker: 'Hello {{{' }
     ]
 };
 
@@ -168,10 +176,13 @@ async function ensureFlows(client, wanted, log) {
     const ids = {};
     const existing = await findFlows(client);
     for (const flow of existing) {
-        if (!wanted.some(w => w.name === flow.name) || ids[flow.name]) {
+        const w = wanted.find(item => item.name === flow.name);
+        const changed = w && !ids[flow.name] &&
+            !JSON.stringify((await client.getFlow(flow.flowId)).flow ?? {}).includes(w.marker);
+        if (!w || ids[flow.name] || changed) {
             if (flow.stage === 'running') await client.commandFlow(flow.flowId, 'stop');
             await client.deleteFlow(flow.flowId);
-            log(`deleted flow "${flow.name}"`);
+            log(`deleted flow "${flow.name}"${changed ? ' (its content changed)' : ''}`);
         } else {
             ids[flow.name] = flow.flowId;
         }
@@ -292,5 +303,45 @@ export async function ensureWorld(client, groupClient, log = () => {}) {
     if (!group) throw new Error(`The eval user is not a member of the "${NAMES.group}" group.`);
     await groupClient.switchContext(group.id);
     const groupFlows = await ensureFlows(groupClient, SPACE_FLOWS.group, message => log(`[group] ${message}`));
-    return { flows, groupFlows, storeId, kbId, integration, groupId: group.id };
+    const me = await client.getCurrentUser();
+    const evalUser = { id: me.id ?? me._id, username: me.username ?? me.email };
+    return { flows, groupFlows, storeId, kbId, integration, groupId: group.id, evalUser };
+}
+
+/**
+ * The admin user's part of the world (tenant-wide, so kept to things named for the evals):
+ * the group "MCP Eval Staff" whose only member is the admin user, and the MCP_EVAL_ tenant
+ * settings in SETTINGS.
+ */
+export async function ensureAdminWorld(adminClient, evalUserId, log = () => {}) {
+    const admin = await adminClient.getCurrentUser();
+    const adminId = admin.id ?? admin._id;
+    let staff = (await adminClient.listUserGroups()).find(g => g.name === NAMES.staffGroup);
+    if (!staff) {
+        staff = await adminClient.createUserGroup(NAMES.staffGroup);
+        log(`created group "${NAMES.staffGroup}"`);
+    }
+    const members = staff.members ?? [];
+    if (!members.includes(adminId)) await adminClient.addUserGroupMembers(staff.id, [adminId]);
+    for (const member of members.filter(id => id !== adminId)) {
+        await adminClient.removeUserGroupMember(staff.id, member);
+        log(`removed ${member === evalUserId ? 'the eval user' : member} from "${NAMES.staffGroup}"`);
+    }
+    const settings = await adminClient.listTenantSettings();
+    for (const { key, value } of settings.filter(item => item.key.startsWith(SETTING_PREFIX))) {
+        if (!(key in SETTINGS)) {
+            await adminClient.deleteTenantSetting(key);
+            log(`deleted tenant setting ${key}`);
+        } else if (value !== SETTINGS[key]) {
+            await adminClient.setTenantSetting(key, SETTINGS[key]);
+            log(`restored tenant setting ${key}`);
+        }
+    }
+    for (const [key, value] of Object.entries(SETTINGS)) {
+        if (!settings.some(item => item.key === key)) {
+            await adminClient.setTenantSetting(key, value);
+            log(`set tenant setting ${key}`);
+        }
+    }
+    return { adminId, staffGroupId: staff.id };
 }
